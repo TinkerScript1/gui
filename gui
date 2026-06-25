@@ -1,0 +1,2395 @@
+-- =============================================
+-- TINKER.VIP GUI - FULL FUNCTIONAL MENU
+-- Все функции работоспособны, ничего не активирует скрипты
+-- =============================================
+
+-- =============================================
+-- SERVICES
+-- =============================================
+local inputService = game:GetService("UserInputService")
+local runService   = game:GetService("RunService")
+local tweenService = game:GetService("TweenService")
+local players      = game:GetService("Players")
+local collection   = game:GetService("CollectionService")
+local localPlayer  = players.LocalPlayer
+local mouse        = localPlayer:GetMouse()
+local cam          = workspace.CurrentCamera
+
+-- =============================================
+-- LOAD MENU
+-- =============================================
+local success, menu = pcall(function()
+    return game:GetObjects("rbxassetid://12702460854")[1]
+end)
+
+if not success or not menu then
+    warn("Failed to load menu asset")
+    return
+end
+
+if syn and syn.protect_gui then
+    pcall(function() syn.protect_gui(menu) end)
+end
+
+menu.bg.Position = UDim2.new(0.5, -menu.bg.Size.X.Offset/2, 0.5, -menu.bg.Size.Y.Offset/2)
+menu.Parent = game:GetService("CoreGui")
+menu.bg.pre.Text = 'Tinker<font color="#c375ae">.vip</font>'
+
+-- =============================================
+-- LIBRARY
+-- =============================================
+local library = {
+    cheatname    = "";
+    ext          = "";
+    gamename     = "";
+    colorpicking = false;
+    tabbuttons   = {};
+    tabs         = {};
+    options      = {};
+    flags        = {};
+    scrolling    = false;
+    notifyText   = Drawing.new("Text");
+    playing      = false;
+    multiZindex  = 200;
+    toInvis      = {};
+    libColor        = Color3.fromRGB(240, 142, 214);
+    disabledcolor   = Color3.fromRGB(233, 0, 0);
+    blacklisted  = {
+        Enum.KeyCode.W, Enum.KeyCode.A, Enum.KeyCode.S, Enum.KeyCode.D,
+        Enum.UserInputType.MouseMovement
+    }
+}
+
+function library:Tween(...)
+    tweenService:Create(...):Play()
+end
+
+function library:notify(text)
+    if library.playing then return end
+    library.playing = true
+    library.notifyText.Text = text
+    library.notifyText.Transparency = 0
+    library.notifyText.Visible = true
+
+    for i = 0, 1, 0.1 do
+        task.wait()
+        library.notifyText.Transparency = i
+    end
+
+    task.spawn(function()
+        task.wait(3)
+        for i = 1, 0, -0.1 do
+            task.wait()
+            library.notifyText.Transparency = i
+        end
+        library.playing = false
+        library.notifyText.Visible = false
+    end)
+end
+
+function library:updateUIColor(newColor)
+    library.libColor = newColor
+    for i, v in pairs(library.tabs) do
+        if v and v:FindFirstChild("left") then
+            for _, child in ipairs(v.left:GetChildren()) do
+                if child:IsA("Frame") and child:FindFirstChild("element") then
+                    child.element.BackgroundColor3 = newColor
+                end
+            end
+        end
+        if v and v:FindFirstChild("center") then
+            for _, child in ipairs(v.center:GetChildren()) do
+                if child:IsA("Frame") and child:FindFirstChild("element") then
+                    child.element.BackgroundColor3 = newColor
+                end
+            end
+        end
+        if v and v:FindFirstChild("right") then
+            for _, child in ipairs(v.right:GetChildren()) do
+                if child:IsA("Frame") and child:FindFirstChild("element") then
+                    child.element.BackgroundColor3 = newColor
+                end
+            end
+        end
+    end
+    for i, v in pairs(library.tabbuttons) do
+        if v and v.element then
+            v.element.BackgroundColor3 = newColor
+        end
+    end
+end
+
+-- =============================================
+-- COLOR PICKER (оригинальный функционал)
+-- =============================================
+local colorPickerGui = nil
+local colorPickerCallback = nil
+local colorPickerCurrentColor = Color3.new(1,1,1)
+local colorPickerOpen = false
+
+local function rgb2hsv(r, g, b)
+    r = math.clamp(r, 0, 1)
+    g = math.clamp(g, 0, 1)
+    b = math.clamp(b, 0, 1)
+    local max = math.max(r, g, b)
+    local min = math.min(r, g, b)
+    local h, s, v = 0, 0, max
+    local d = max - min
+    if max > 0 then s = d / max end
+    if d > 1e-10 then
+        if max == r then h = (g - b) / d % 6
+        elseif max == g then h = (b - r) / d + 2
+        else h = (r - g) / d + 4 end
+        h = h / 6
+    end
+    return math.clamp(h, 0, 1), math.clamp(s, 0, 1), math.clamp(v, 0, 1)
+end
+
+local function hsv2rgb(h, s, v)
+    local r, g, b
+    local i = math.floor(h * 6)
+    local f = h * 6 - i
+    local p = v * (1 - s)
+    local q = v * (1 - f * s)
+    local t = v * (1 - (1 - f) * s)
+    i = i % 6
+    if i == 0 then r,g,b = v,t,p
+    elseif i == 1 then r,g,b = q,v,p
+    elseif i == 2 then r,g,b = p,v,t
+    elseif i == 3 then r,g,b = p,q,v
+    elseif i == 4 then r,g,b = t,p,v
+    elseif i == 5 then r,g,b = v,p,q end
+    return r, g, b
+end
+
+local function color3ToHex(c)
+    return string.format("#%02X%02X%02X",
+        math.clamp(math.floor(c.R * 255), 0, 255),
+        math.clamp(math.floor(c.G * 255), 0, 255),
+        math.clamp(math.floor(c.B * 255), 0, 255))
+end
+
+local function hexToColor3(hex)
+    hex = hex:gsub("#", "")
+    if #hex ~= 6 then return nil end
+    local r = tonumber(hex:sub(1,2), 16)
+    local g = tonumber(hex:sub(3,4), 16)
+    local b = tonumber(hex:sub(5,6), 16)
+    if not r or not g or not b then return nil end
+    return Color3.fromRGB(r, g, b)
+end
+
+local function openColorPicker(anchorFrame, currentColor, callback)
+    if colorPickerGui and colorPickerGui.Parent then
+        colorPickerGui:Destroy()
+        colorPickerGui = nil
+        if colorPickerOpen and colorPickerCallback == callback then
+            colorPickerOpen = false
+            library.colorpicking = false
+            return
+        end
+    end
+
+    colorPickerOpen = true
+    library.colorpicking = true
+    colorPickerCallback = callback
+    colorPickerCurrentColor = currentColor or Color3.new(1, 1, 1)
+
+    local h0, s0, v0 = rgb2hsv(colorPickerCurrentColor.R, colorPickerCurrentColor.G, colorPickerCurrentColor.B)
+    local curH, curS, curV = h0, s0, v0
+
+    local mp = inputService:GetMouseLocation()
+    local ss = cam.ViewportSize
+    local W, H = 218, 230
+    local px = mp.X + 14
+    local py = mp.Y - 14
+    if px + W > ss.X - 6 then px = mp.X - W - 14 end
+    if py + H > ss.Y - 6 then py = ss.Y - H - 6 end
+    if px < 6 then px = 6 end
+    if py < 6 then py = 6 end
+
+    local root = Instance.new("Frame")
+    root.Name = "CPRoot"
+    root.Size = UDim2.new(0, W, 0, H)
+    root.Position = UDim2.new(0, px, 0, py)
+    root.BackgroundColor3 = Color3.fromRGB(12, 12, 12)
+    root.BorderColor3 = Color3.fromRGB(40, 40, 40)
+    root.BorderSizePixel = 1
+    root.ZIndex = 600
+    root.Parent = menu
+    colorPickerGui = root
+
+    -- Title Bar
+    local titleBar = Instance.new("TextButton")
+    titleBar.Parent = root
+    titleBar.Size = UDim2.new(1, 0, 0, 22)
+    titleBar.BackgroundColor3 = Color3.fromRGB(16, 16, 16)
+    titleBar.BorderSizePixel = 0
+    titleBar.AutoButtonColor = false
+    titleBar.Text = ""
+    titleBar.ZIndex = 601
+
+    local sep = Instance.new("Frame")
+    sep.Parent = titleBar
+    sep.Size = UDim2.new(1, 0, 0, 1)
+    sep.Position = UDim2.new(0, 0, 1, -1)
+    sep.BackgroundColor3 = Color3.fromRGB(30, 30, 30)
+    sep.BorderSizePixel = 0
+    sep.ZIndex = 602
+
+    local titleLbl = Instance.new("TextLabel")
+    titleLbl.Parent = titleBar
+    titleLbl.BackgroundTransparency = 1
+    titleLbl.Size = UDim2.new(1, -36, 1, 0)
+    titleLbl.Position = UDim2.new(0, 8, 0, 0)
+    titleLbl.Font = Enum.Font.Code
+    titleLbl.Text = "Color Picker"
+    titleLbl.TextColor3 = Color3.fromRGB(150, 150, 150)
+    titleLbl.TextSize = 11
+    titleLbl.TextXAlignment = Enum.TextXAlignment.Left
+    titleLbl.ZIndex = 602
+
+    local closeBtn = Instance.new("TextButton")
+    closeBtn.Parent = root
+    closeBtn.Size = UDim2.new(0, 20, 0, 14)
+    closeBtn.Position = UDim2.new(1, -23, 0, 4)
+    closeBtn.BackgroundColor3 = Color3.fromRGB(22, 22, 22)
+    closeBtn.BorderColor3 = Color3.fromRGB(40, 40, 40)
+    closeBtn.BorderSizePixel = 1
+    closeBtn.Text = ""
+    closeBtn.ZIndex = 650
+    closeBtn.AutoButtonColor = false
+
+    local closeBtnCorner = Instance.new("UICorner")
+    closeBtnCorner.CornerRadius = UDim.new(0, 3)
+    closeBtnCorner.Parent = closeBtn
+
+    local xLine1 = Instance.new("Frame")
+    xLine1.Parent = closeBtn
+    xLine1.Size = UDim2.new(0, 8, 0, 1)
+    xLine1.Position = UDim2.new(0.5, 0, 0.5, 0)
+    xLine1.AnchorPoint = Vector2.new(0.5, 0.5)
+    xLine1.BackgroundColor3 = Color3.fromRGB(90, 90, 90)
+    xLine1.BorderSizePixel = 0
+    xLine1.Rotation = 45
+    xLine1.ZIndex = 651
+
+    local xLine2 = Instance.new("Frame")
+    xLine2.Parent = closeBtn
+    xLine2.Size = UDim2.new(0, 8, 0, 1)
+    xLine2.Position = UDim2.new(0.5, 0, 0.5, 0)
+    xLine2.AnchorPoint = Vector2.new(0.5, 0.5)
+    xLine2.BackgroundColor3 = Color3.fromRGB(90, 90, 90)
+    xLine2.BorderSizePixel = 0
+    xLine2.Rotation = -45
+    xLine2.ZIndex = 651
+
+    closeBtn.MouseEnter:Connect(function()
+        closeBtn.BackgroundColor3 = Color3.fromRGB(70, 18, 18)
+        closeBtn.BorderColor3 = Color3.fromRGB(90, 30, 30)
+        xLine1.BackgroundColor3 = Color3.fromRGB(200, 80, 80)
+        xLine2.BackgroundColor3 = Color3.fromRGB(200, 80, 80)
+    end)
+    closeBtn.MouseLeave:Connect(function()
+        closeBtn.BackgroundColor3 = Color3.fromRGB(22, 22, 22)
+        closeBtn.BorderColor3 = Color3.fromRGB(40, 40, 40)
+        xLine1.BackgroundColor3 = Color3.fromRGB(90, 90, 90)
+        xLine2.BackgroundColor3 = Color3.fromRGB(90, 90, 90)
+    end)
+
+    -- SV Frame
+    local svFrame = Instance.new("Frame")
+    svFrame.Parent = root
+    svFrame.Position = UDim2.new(0, 8, 0, 30)
+    svFrame.Size = UDim2.new(0, 162, 0, 120)
+    svFrame.BackgroundColor3 = Color3.fromHSV(h0, 1, 1)
+    svFrame.BorderColor3 = Color3.fromRGB(35, 35, 35)
+    svFrame.BorderSizePixel = 1
+    svFrame.ZIndex = 601
+    svFrame.ClipsDescendants = true
+
+    local gradH = Instance.new("Frame")
+    gradH.Parent = svFrame
+    gradH.Size = UDim2.new(1, 0, 1, 0)
+    gradH.BackgroundColor3 = Color3.new(1, 1, 1)
+    gradH.BorderSizePixel = 0
+    gradH.ZIndex = 602
+    local ugH = Instance.new("UIGradient")
+    ugH.Color = ColorSequence.new{
+        ColorSequenceKeypoint.new(0, Color3.new(1,1,1)),
+        ColorSequenceKeypoint.new(1, Color3.new(1,1,1))
+    }
+    ugH.Transparency = NumberSequence.new{
+        NumberSequenceKeypoint.new(0, 0),
+        NumberSequenceKeypoint.new(1, 1)
+    }
+    ugH.Parent = gradH
+
+    local gradV = Instance.new("Frame")
+    gradV.Parent = svFrame
+    gradV.Size = UDim2.new(1, 0, 1, 0)
+    gradV.BackgroundColor3 = Color3.new(0, 0, 0)
+    gradV.BorderSizePixel = 0
+    gradV.ZIndex = 603
+    local ugV = Instance.new("UIGradient")
+    ugV.Color = ColorSequence.new{
+        ColorSequenceKeypoint.new(0, Color3.new(0,0,0)),
+        ColorSequenceKeypoint.new(1, Color3.new(0,0,0))
+    }
+    ugV.Transparency = NumberSequence.new{
+        NumberSequenceKeypoint.new(0, 1),
+        NumberSequenceKeypoint.new(1, 0)
+    }
+    ugV.Rotation = 90
+    ugV.Parent = gradV
+
+    local curCH = Instance.new("Frame")
+    curCH.Parent = svFrame
+    curCH.Size = UDim2.new(0, 10, 0, 1)
+    curCH.AnchorPoint = Vector2.new(0.5, 0.5)
+    curCH.BackgroundColor3 = Color3.new(1, 1, 1)
+    curCH.BorderSizePixel = 0
+    curCH.ZIndex = 606
+
+    local curCV = Instance.new("Frame")
+    curCV.Parent = svFrame
+    curCV.Size = UDim2.new(0, 1, 0, 10)
+    curCV.AnchorPoint = Vector2.new(0.5, 0.5)
+    curCV.BackgroundColor3 = Color3.new(1, 1, 1)
+    curCV.BorderSizePixel = 0
+    curCV.ZIndex = 606
+
+    local svBtn = Instance.new("TextButton")
+    svBtn.Parent = svFrame
+    svBtn.Size = UDim2.new(1, 0, 1, 0)
+    svBtn.BackgroundTransparency = 1
+    svBtn.Text = ""
+    svBtn.ZIndex = 605
+    svBtn.AutoButtonColor = false
+
+    -- Hue Frame
+    local hueFrame = Instance.new("Frame")
+    hueFrame.Parent = root
+    hueFrame.Position = UDim2.new(0, 176, 0, 30)
+    hueFrame.Size = UDim2.new(0, 14, 0, 120)
+    hueFrame.BorderColor3 = Color3.fromRGB(35, 35, 35)
+    hueFrame.BorderSizePixel = 1
+    hueFrame.ZIndex = 601
+    hueFrame.ClipsDescendants = true
+
+    local hkps = {}
+    for i = 0, 6 do
+        table.insert(hkps, ColorSequenceKeypoint.new(i/6, Color3.fromHSV(i/6, 1, 1)))
+    end
+    local hgrad = Instance.new("UIGradient")
+    hgrad.Color = ColorSequence.new(hkps)
+    hgrad.Rotation = 90
+    hgrad.Parent = hueFrame
+
+    local hueLine = Instance.new("Frame")
+    hueLine.Parent = hueFrame
+    hueLine.Size = UDim2.new(1, 4, 0, 3)
+    hueLine.AnchorPoint = Vector2.new(0, 0.5)
+    hueLine.Position = UDim2.new(-0.15, 0, h0, 0)
+    hueLine.BackgroundColor3 = Color3.new(1, 1, 1)
+    hueLine.BorderColor3 = Color3.new(0, 0, 0)
+    hueLine.BorderSizePixel = 1
+    hueLine.ZIndex = 602
+
+    local hueBtn = Instance.new("TextButton")
+    hueBtn.Parent = hueFrame
+    hueBtn.Size = UDim2.new(1, 0, 1, 0)
+    hueBtn.BackgroundTransparency = 1
+    hueBtn.Text = ""
+    hueBtn.ZIndex = 603
+    hueBtn.AutoButtonColor = false
+
+    -- Divider
+    local div = Instance.new("Frame")
+    div.Parent = root
+    div.Size = UDim2.new(1, -16, 0, 1)
+    div.Position = UDim2.new(0, 8, 0, 157)
+    div.BackgroundColor3 = Color3.fromRGB(28, 28, 28)
+    div.BorderSizePixel = 0
+    div.ZIndex = 601
+
+    -- Preview
+    local preview = Instance.new("Frame")
+    preview.Parent = root
+    preview.Size = UDim2.new(0, 28, 0, 28)
+    preview.Position = UDim2.new(0, 8, 0, 163)
+    preview.BackgroundColor3 = colorPickerCurrentColor
+    preview.BorderColor3 = Color3.fromRGB(40, 40, 40)
+    preview.BorderSizePixel = 1
+    preview.ZIndex = 601
+
+    local previewCorner = Instance.new("UICorner")
+    previewCorner.CornerRadius = UDim.new(0, 3)
+    previewCorner.Parent = preview
+
+    -- HEX Box
+    local hexBg = Instance.new("Frame")
+    hexBg.Parent = root
+    hexBg.Size = UDim2.new(0, 90, 0, 18)
+    hexBg.Position = UDim2.new(0, 42, 0, 164)
+    hexBg.BackgroundColor3 = Color3.fromRGB(16, 16, 16)
+    hexBg.BorderColor3 = Color3.fromRGB(35, 35, 35)
+    hexBg.BorderSizePixel = 1
+    hexBg.ZIndex = 601
+
+    local hexPfx = Instance.new("TextLabel")
+    hexPfx.Parent = hexBg
+    hexPfx.Size = UDim2.new(0, 24, 1, 0)
+    hexPfx.Position = UDim2.new(0, 3, 0, 0)
+    hexPfx.BackgroundTransparency = 1
+    hexPfx.Font = Enum.Font.Code
+    hexPfx.Text = "HEX"
+    hexPfx.TextColor3 = Color3.fromRGB(65, 65, 65)
+    hexPfx.TextSize = 9
+    hexPfx.ZIndex = 602
+    hexPfx.TextXAlignment = Enum.TextXAlignment.Left
+
+    local hexBox = Instance.new("TextBox")
+    hexBox.Parent = hexBg
+    hexBox.Size = UDim2.new(1, -28, 1, 0)
+    hexBox.Position = UDim2.new(0, 26, 0, 0)
+    hexBox.BackgroundTransparency = 1
+    hexBox.Font = Enum.Font.Code
+    hexBox.Text = color3ToHex(colorPickerCurrentColor)
+    hexBox.TextColor3 = Color3.fromRGB(200, 200, 200)
+    hexBox.TextSize = 11
+    hexBox.ClearTextOnFocus = false
+    hexBox.ZIndex = 602
+    hexBox.TextXAlignment = Enum.TextXAlignment.Left
+
+    -- Apply Button
+    local applyBtn = Instance.new("TextButton")
+    applyBtn.Parent = root
+    applyBtn.Size = UDim2.new(0, 50, 0, 18)
+    applyBtn.Position = UDim2.new(0, 138, 0, 164)
+    applyBtn.BackgroundColor3 = Color3.fromRGB(20, 20, 20)
+    applyBtn.BorderColor3 = Color3.fromRGB(40, 40, 40)
+    applyBtn.BorderSizePixel = 1
+    applyBtn.Font = Enum.Font.Code
+    applyBtn.Text = "Apply"
+    applyBtn.TextColor3 = Color3.fromRGB(180, 180, 180)
+    applyBtn.TextSize = 11
+    applyBtn.ZIndex = 601
+    applyBtn.AutoButtonColor = false
+
+    applyBtn.MouseEnter:Connect(function()
+        applyBtn.BackgroundColor3 = Color3.fromRGB(32, 32, 32)
+    end)
+    applyBtn.MouseLeave:Connect(function()
+        applyBtn.BackgroundColor3 = Color3.fromRGB(20, 20, 20)
+    end)
+
+    -- RGB Boxes
+    local rgbBoxes = {}
+    local rNames = {"R", "G", "B"}
+    local rW = math.floor((W - 20) / 3)
+    for i = 1, 3 do
+        local bg = Instance.new("Frame")
+        bg.Parent = root
+        bg.Size = UDim2.new(0, rW, 0, 18)
+        bg.Position = UDim2.new(0, 8 + (i-1) * (rW + 3), 0, 198)
+        bg.BackgroundColor3 = Color3.fromRGB(16, 16, 16)
+        bg.BorderColor3 = Color3.fromRGB(35, 35, 35)
+        bg.BorderSizePixel = 1
+        bg.ZIndex = 601
+
+        local lbl = Instance.new("TextLabel")
+        lbl.Parent = bg
+        lbl.Size = UDim2.new(0, 12, 1, 0)
+        lbl.Position = UDim2.new(0, 3, 0, 0)
+        lbl.BackgroundTransparency = 1
+        lbl.Font = Enum.Font.Code
+        lbl.Text = rNames[i]
+        lbl.TextColor3 = Color3.fromRGB(65, 65, 65)
+        lbl.TextSize = 9
+        lbl.ZIndex = 602
+        lbl.TextXAlignment = Enum.TextXAlignment.Left
+
+        local tb = Instance.new("TextBox")
+        tb.Parent = bg
+        tb.Size = UDim2.new(1, -16, 1, 0)
+        tb.Position = UDim2.new(0, 14, 0, 0)
+        tb.BackgroundTransparency = 1
+        tb.Font = Enum.Font.Code
+        tb.Text = "255"
+        tb.TextColor3 = Color3.fromRGB(190, 190, 190)
+        tb.TextSize = 10
+        tb.ClearTextOnFocus = false
+        tb.ZIndex = 602
+        tb.TextXAlignment = Enum.TextXAlignment.Left
+        rgbBoxes[i] = tb
+    end
+
+    local initialized = false
+    local originalColor = colorPickerCurrentColor
+
+    local function refreshUI(r, g, b)
+        preview.BackgroundColor3 = colorPickerCurrentColor
+        hexBox.Text = color3ToHex(colorPickerCurrentColor)
+        rgbBoxes[1].Text = tostring(math.clamp(math.floor(r * 255), 0, 255))
+        rgbBoxes[2].Text = tostring(math.clamp(math.floor(g * 255), 0, 255))
+        rgbBoxes[3].Text = tostring(math.clamp(math.floor(b * 255), 0, 255))
+        svFrame.BackgroundColor3 = Color3.fromHSV(curH, 1, 1)
+        curCH.Position = UDim2.new(curS, 0, 1 - curV, 0)
+        curCV.Position = UDim2.new(curS, 0, 1 - curV, 0)
+        hueLine.Position = UDim2.new(-0.15, 0, curH, 0)
+    end
+
+    local function updateAll()
+        local r, g, b = hsv2rgb(curH, curS, curV)
+        colorPickerCurrentColor = Color3.new(r, g, b)
+        refreshUI(r, g, b)
+        if initialized and callback then
+            callback(colorPickerCurrentColor)
+        end
+    end
+
+    local svDrag = false
+    local hueDrag = false
+    local winDrag = false
+    local winDragStart
+
+    local connC = inputService.InputChanged:Connect(function(inp)
+        if inp.UserInputType ~= Enum.UserInputType.MouseMovement then return end
+        local pos = inp.Position
+
+        if winDrag then
+            local newX = pos.X - winDragStart.X
+            local newY = pos.Y - winDragStart.Y
+            root.Position = UDim2.new(0, newX, 0, newY)
+        end
+
+        if svDrag then
+            local abs = svFrame.AbsolutePosition
+            local sz = svFrame.AbsoluteSize
+            curS = math.clamp((pos.X - abs.X) / sz.X, 0, 1)
+            curV = 1 - math.clamp((pos.Y - abs.Y) / sz.Y, 0, 1)
+            updateAll()
+        end
+
+        if hueDrag then
+            local abs = hueFrame.AbsolutePosition
+            local sz = hueFrame.AbsoluteSize
+            curH = math.clamp((pos.Y - abs.Y) / sz.Y, 0, 1)
+            updateAll()
+        end
+    end)
+
+    local connE = inputService.InputEnded:Connect(function(inp)
+        if inp.UserInputType == Enum.UserInputType.MouseButton1 then
+            svDrag = false
+            hueDrag = false
+            winDrag = false
+        end
+    end)
+
+    titleBar.InputBegan:Connect(function(inp)
+        if inp.UserInputType ~= Enum.UserInputType.MouseButton1 then return end
+        winDrag = true
+        winDragStart = Vector2.new(
+            inp.Position.X - root.Position.X.Offset,
+            inp.Position.Y - root.Position.Y.Offset
+        )
+    end)
+
+    svBtn.MouseButton1Down:Connect(function()
+        local pos = inputService:GetMouseLocation()
+        local abs = svFrame.AbsolutePosition
+        local sz = svFrame.AbsoluteSize
+        curS = math.clamp((pos.X - abs.X) / sz.X, 0, 1)
+        curV = 1 - math.clamp((pos.Y - abs.Y) / sz.Y, 0, 1)
+        svDrag = true
+        updateAll()
+    end)
+
+    hueBtn.MouseButton1Down:Connect(function()
+        local pos = inputService:GetMouseLocation()
+        local abs = hueFrame.AbsolutePosition
+        local sz = hueFrame.AbsoluteSize
+        curH = math.clamp((pos.Y - abs.Y) / sz.Y, 0, 1)
+        hueDrag = true
+        updateAll()
+    end)
+
+    hexBox.FocusLost:Connect(function()
+        local c = hexToColor3(hexBox.Text)
+        if c then
+            curH, curS, curV = rgb2hsv(c.R, c.G, c.B)
+            updateAll()
+        else
+            hexBox.Text = color3ToHex(colorPickerCurrentColor)
+        end
+    end)
+
+    for i = 1, 3 do
+        rgbBoxes[i].FocusLost:Connect(function()
+            local r = math.clamp(tonumber(rgbBoxes[1].Text) or 0, 0, 255)
+            local g = math.clamp(tonumber(rgbBoxes[2].Text) or 0, 0, 255)
+            local b = math.clamp(tonumber(rgbBoxes[3].Text) or 0, 0, 255)
+            curH, curS, curV = rgb2hsv(r/255, g/255, b/255)
+            updateAll()
+        end)
+    end
+
+    applyBtn.MouseButton1Click:Connect(function()
+        if callback then callback(colorPickerCurrentColor) end
+    end)
+
+    local function doClose()
+        connC:Disconnect()
+        connE:Disconnect()
+        if colorPickerGui then
+            colorPickerGui:Destroy()
+            colorPickerGui = nil
+        end
+        colorPickerOpen = false
+        library.colorpicking = false
+    end
+
+    closeBtn.MouseButton1Click:Connect(doClose)
+
+    updateAll()
+    colorPickerCurrentColor = originalColor
+    preview.BackgroundColor3 = originalColor
+    hexBox.Text = color3ToHex(originalColor)
+    rgbBoxes[1].Text = tostring(math.clamp(math.floor(originalColor.R * 255), 0, 255))
+    rgbBoxes[2].Text = tostring(math.clamp(math.floor(originalColor.G * 255), 0, 255))
+    rgbBoxes[3].Text = tostring(math.clamp(math.floor(originalColor.B * 255), 0, 255))
+    initialized = true
+end
+
+-- =============================================
+-- DRAGGABLE MENU
+-- =============================================
+local function draggable(a)
+    local b = inputService
+    local c = false
+    local d = nil
+    local e = nil
+    local f = nil
+
+    local function g(h)
+        if not library.colorpicking then
+            local i = h.Position - e
+            a.Position = UDim2.new(f.X.Scale, f.X.Offset + i.X, f.Y.Scale, f.Y.Offset + i.Y)
+        end
+    end
+
+    a.InputBegan:Connect(function(h)
+        if h.UserInputType == Enum.UserInputType.MouseButton1 or h.UserInputType == Enum.UserInputType.Touch then
+            c = true
+            e = h.Position
+            f = a.Position
+            h.Changed:Connect(function()
+                if h.UserInputState == Enum.UserInputState.End then
+                    c = false
+                end
+            end)
+        end
+    end)
+
+    a.InputChanged:Connect(function(h)
+        if h.UserInputType == Enum.UserInputType.MouseMovement or h.UserInputType == Enum.UserInputType.Touch then
+            d = h
+        end
+    end)
+
+    b.InputChanged:Connect(function(h)
+        if h == d and c then
+            g(h)
+        end
+    end)
+end
+
+draggable(menu.bg)
+
+local tabholder = menu.bg.bg.bg.bg.main.group
+local tabviewer = menu.bg.bg.bg.bg.tabbuttons
+
+-- =============================================
+-- MENU TOGGLE
+-- =============================================
+local menuToggleKey = Enum.KeyCode.RightShift
+local function setMenuToggleKey(key)
+    menuToggleKey = key
+    library:notify("Menu toggle key set to: " .. tostring(key):gsub("Enum%.KeyCode%.", ""))
+end
+
+inputService.InputEnded:Connect(function(key)
+    if key.KeyCode == menuToggleKey then
+        menu.Enabled = not menu.Enabled
+        library.scrolling = false
+        library.colorpicking = false
+        for i, v in next, library.toInvis do
+            if v then v.Visible = false end
+        end
+    end
+end)
+
+local keyNames = {
+    [Enum.KeyCode.LeftAlt]        = 'LALT';
+    [Enum.KeyCode.RightAlt]       = 'RALT';
+    [Enum.KeyCode.LeftControl]    = 'LCTRL';
+    [Enum.KeyCode.RightControl]   = 'RCTRL';
+    [Enum.KeyCode.LeftShift]      = 'LSHIFT';
+    [Enum.KeyCode.RightShift]     = 'RSHIFT';
+    [Enum.KeyCode.Underscore]     = '_';
+    [Enum.KeyCode.Minus]          = '-';
+    [Enum.KeyCode.Plus]           = '+';
+    [Enum.KeyCode.Period]         = '.';
+    [Enum.KeyCode.Slash]          = '/';
+    [Enum.KeyCode.BackSlash]      = '\\';
+    [Enum.KeyCode.Question]       = '?';
+    [Enum.KeyCode.Unknown]        = '???';
+    [Enum.UserInputType.MouseButton1] = 'MB1';
+    [Enum.UserInputType.MouseButton2] = 'MB2';
+    [Enum.UserInputType.MouseButton3] = 'MB3';
+}
+
+local function getKeyDisplay(key)
+    if key == Enum.KeyCode.Unknown then return "..." end
+    local name = tostring(key)
+    name = name:gsub("Enum%.KeyCode%.", "")
+    name = name:gsub("Enum%.UserInputType%.", "")
+    return name
+end
+
+library.notifyText.Font        = 2
+library.notifyText.Size        = 13
+library.notifyText.Outline     = true
+library.notifyText.Color       = Color3.new(1,1,1)
+library.notifyText.Position    = Vector2.new(10,60)
+
+-- =============================================
+-- LIBRARY FUNCTIONS FOR GUI ELEMENTS
+-- =============================================
+
+function library:addTab(name)
+    local newTab    = tabholder.tab:Clone()
+    local newButton = tabviewer.button:Clone()
+
+    table.insert(library.tabs, newTab)
+    newTab.Parent  = tabholder
+    newTab.Visible = false
+
+    table.insert(library.tabbuttons, newButton)
+    newButton.Parent   = tabviewer
+    newButton.Modal    = true
+    newButton.Visible  = true
+    newButton.text.Text = name
+
+    newButton.MouseButton1Click:Connect(function()
+        for i, v in next, library.tabs do
+            if v then v.Visible = (v == newTab) end
+        end
+        for i, v in next, library.toInvis do
+            if v then v.Visible = false end
+        end
+        for i, v in next, library.tabbuttons do
+            if v and v.element then
+                local state = (v == newButton)
+                if state then
+                    v.element.Visible = true
+                    library:Tween(v.element, TweenInfo.new(0.3, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {BackgroundTransparency = 0.000})
+                    if v.text then v.text.TextColor3 = Color3.fromRGB(244, 244, 244) end
+                else
+                    library:Tween(v.element, TweenInfo.new(0.3, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {BackgroundTransparency = 1.000})
+                    if v.text then v.text.TextColor3 = Color3.fromRGB(144, 144, 144) end
+                end
+            end
+        end
+    end)
+
+    local tab       = {}
+    local groupCount = 0
+    local jigCount   = 0
+    local topStuff   = 2000
+
+    function tab:createGroup(pos, groupname)
+        local groupbox    = Instance.new("Frame")
+        local grouper     = Instance.new("Frame")
+        local UIListLayout = Instance.new("UIListLayout")
+        local UIPadding   = Instance.new("UIPadding")
+        local element     = Instance.new("Frame")
+        local title       = Instance.new("TextLabel")
+        local backframe   = Instance.new("Frame")
+
+        groupCount = groupCount - 1
+
+        groupbox.Parent          = newTab[pos]
+        groupbox.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
+        groupbox.BorderColor3    = Color3.fromRGB(30, 30, 30)
+        groupbox.BorderSizePixel = 2
+        groupbox.Size            = UDim2.new(0, 211, 0, 8)
+        groupbox.ZIndex          = groupCount
+
+        grouper.Parent          = groupbox
+        grouper.BackgroundColor3 = Color3.fromRGB(20, 20, 20)
+        grouper.BorderColor3    = Color3.fromRGB(0, 0, 0)
+        grouper.Size            = UDim2.new(1, 0, 1, 0)
+
+        UIListLayout.Parent             = grouper
+        UIListLayout.HorizontalAlignment = Enum.HorizontalAlignment.Center
+        UIListLayout.SortOrder          = Enum.SortOrder.LayoutOrder
+
+        UIPadding.Parent        = grouper
+        UIPadding.PaddingBottom = UDim.new(0, 4)
+        UIPadding.PaddingTop    = UDim.new(0, 7)
+
+        element.Name              = "element"
+        element.Parent            = groupbox
+        element.BackgroundColor3  = library.libColor
+        element.BorderSizePixel   = 0
+        element.Size              = UDim2.new(1, 0, 0, 1)
+
+        title.Parent              = groupbox
+        title.BackgroundColor3    = Color3.fromRGB(255, 255, 255)
+        title.BackgroundTransparency = 1.000
+        title.BorderSizePixel     = 0
+        title.Position            = UDim2.new(0, 17, 0, 0)
+        title.ZIndex              = 2
+        title.Font                = Enum.Font.Code
+        title.Text                = groupname or ""
+        title.TextColor3          = Color3.fromRGB(255, 255, 255)
+        title.TextSize            = 13.000
+        title.TextStrokeTransparency = 0.000
+        title.TextXAlignment      = Enum.TextXAlignment.Left
+
+        backframe.Parent          = groupbox
+        backframe.BackgroundColor3 = Color3.fromRGB(20, 20, 20)
+        backframe.BorderSizePixel = 0
+        backframe.Position        = UDim2.new(0, 10, 0, -2)
+        backframe.Size            = UDim2.new(0, 13 + title.TextBounds.X, 0, 3)
+
+        local group = {}
+
+        -- Toggle
+        function group:addToggle(args)
+            if not args.flag and args.text then args.flag = args.text end
+            if not args.flag then warn("missing args on toggle") return end
+
+            groupbox.Size = groupbox.Size + UDim2.new(0, 0, 0, 20)
+
+            local toggleframe = Instance.new("Frame")
+            local tobble      = Instance.new("Frame")
+            local mid         = Instance.new("Frame")
+            local front       = Instance.new("Frame")
+            local text        = Instance.new("TextLabel")
+            local button      = Instance.new("TextButton")
+
+            jigCount = jigCount - 1
+            library.multiZindex = library.multiZindex - 1
+
+            toggleframe.Name             = "toggleframe"
+            toggleframe.Parent           = grouper
+            toggleframe.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
+            toggleframe.BackgroundTransparency = 1.000
+            toggleframe.BorderSizePixel  = 0
+            toggleframe.Size             = UDim2.new(1, 0, 0, 20)
+            toggleframe.ZIndex           = library.multiZindex
+
+            tobble.Name             = "tobble"
+            tobble.Parent           = toggleframe
+            tobble.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
+            tobble.BorderColor3     = Color3.fromRGB(0, 0, 0)
+            tobble.BorderSizePixel  = 3
+            tobble.Position         = UDim2.new(0.03, 0, 0.272, 0)
+            tobble.Size             = UDim2.new(0, 10, 0, 10)
+
+            mid.Name             = "mid"
+            mid.Parent           = tobble
+            mid.BackgroundColor3 = Color3.fromRGB(69, 23, 255)
+            mid.BorderColor3     = Color3.fromRGB(30, 30, 30)
+            mid.BorderSizePixel  = 2
+            mid.Size             = UDim2.new(0, 10, 0, 10)
+
+            front.Name             = "front"
+            front.Parent           = mid
+            front.BackgroundColor3 = Color3.fromRGB(15, 15, 15)
+            front.BorderColor3     = Color3.fromRGB(0, 0, 0)
+            front.Size             = UDim2.new(0, 10, 0, 10)
+
+            text.Name              = "text"
+            text.Parent            = toggleframe
+            text.BackgroundColor3  = Color3.fromRGB(55, 55, 55)
+            text.BackgroundTransparency = 1.000
+            text.Position          = UDim2.new(0, 22, 0, 0)
+            text.Size              = UDim2.new(0, 0, 1, 2)
+            text.Font              = Enum.Font.Code
+            text.Text              = args.text or args.flag
+            text.TextColor3        = Color3.fromRGB(155, 155, 155)
+            text.TextSize          = 13.000
+            text.TextStrokeTransparency = 0.000
+            text.TextXAlignment    = Enum.TextXAlignment.Left
+
+            button.Name              = "button"
+            button.Parent            = toggleframe
+            button.BackgroundColor3  = Color3.fromRGB(255, 255, 255)
+            button.BackgroundTransparency = 1.000
+            button.BorderSizePixel   = 0
+            button.Size              = UDim2.new(0, 101, 1, 0)
+            button.Font              = Enum.Font.SourceSans
+            button.Text              = ""
+            button.TextColor3        = Color3.fromRGB(0, 0, 0)
+            button.TextSize          = 14.000
+
+            if args.disabled then
+                button.Visible   = false
+                text.TextColor3  = library.disabledcolor
+                text.Text        = args.text
+                return
+            end
+
+            local state = false
+
+            local function toggle(newState)
+                state = newState
+                library.flags[args.flag] = state
+                front.BackgroundColor3 = state and library.libColor or Color3.fromRGB(15,15,15)
+                text.TextColor3 = state and Color3.fromRGB(244,244,244) or Color3.fromRGB(144,144,144)
+                if args.callback then args.callback(state) end
+            end
+
+            button.MouseButton1Click:Connect(function()
+                toggle(not state)
+                front.Name = state and "accent" or "back"
+                mid.BorderColor3 = Color3.fromRGB(30,30,30)
+            end)
+
+            button.MouseEnter:Connect(function() mid.BorderColor3 = library.libColor end)
+            button.MouseLeave:Connect(function() mid.BorderColor3 = Color3.fromRGB(30,30,30) end)
+
+            library.flags[args.flag]   = false
+            library.options[args.flag] = {
+                type        = "toggle",
+                changeState = toggle,
+                skipflag    = args.skipflag,
+                oldargs     = args
+            }
+
+            local toggleObj = {}
+
+            function toggleObj:addKeybind(args)
+                if not args.flag then warn("missing args on toggle:keybind") return end
+                local waiting = false
+                local currentConnection = nil
+
+                local keybind = Instance.new("Frame")
+                local kbutton = Instance.new("TextButton")
+
+                keybind.Parent           = toggleframe
+                keybind.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
+                keybind.BackgroundTransparency = 1.000
+                keybind.BorderSizePixel  = 0
+                keybind.Position         = UDim2.new(0.72, 4, 0.272, 0)
+                keybind.Size             = UDim2.new(0, 51, 0, 10)
+
+                kbutton.Parent           = keybind
+                kbutton.BackgroundColor3 = Color3.fromRGB(35, 35, 35)
+                kbutton.BorderColor3     = Color3.fromRGB(60, 60, 60)
+                kbutton.BorderSizePixel  = 1
+                kbutton.Size             = UDim2.new(1, 0, 1, 0)
+                kbutton.Font             = Enum.Font.Code
+                kbutton.Text             = "..."
+                kbutton.TextColor3       = Color3.fromRGB(155, 155, 155)
+                kbutton.TextSize         = 11
+
+                local function updateValue(val)
+                    if library.colorpicking then return end
+                    library.flags[args.flag] = val
+                    kbutton.Text = getKeyDisplay(val)
+                    kbutton.TextColor3 = Color3.fromRGB(200, 200, 200)
+                end
+
+                kbutton.MouseButton1Click:Connect(function()
+                    if library.colorpicking or waiting then return end
+                    waiting = true
+                    kbutton.Text = "..."
+                    kbutton.TextColor3 = library.libColor
+                    kbutton.BorderColor3 = library.libColor
+                    
+                    if currentConnection then currentConnection:Disconnect() end
+                    currentConnection = inputService.InputBegan:Connect(function(key, gp)
+                        if gp then return end
+                        local keyCode = key.KeyCode == Enum.KeyCode.Unknown and key.UserInputType or key.KeyCode
+                        
+                        local blacklisted = false
+                        for _, v in pairs(library.blacklisted) do
+                            if keyCode == v then blacklisted = true break end
+                        end
+                        
+                        if not blacklisted and keyCode ~= Enum.KeyCode.Unknown then
+                            waiting = false
+                            library.flags[args.flag] = keyCode
+                            kbutton.Text = getKeyDisplay(keyCode)
+                            kbutton.TextColor3 = Color3.fromRGB(200, 200, 200)
+                            kbutton.BorderColor3 = Color3.fromRGB(60, 60, 60)
+                            if args.callback then args.callback(keyCode) end
+                            currentConnection:Disconnect()
+                            currentConnection = nil
+                        end
+                    end)
+                end)
+
+                library.flags[args.flag]   = args.key or Enum.KeyCode.Unknown
+                library.options[args.flag] = {
+                    type        = "keybind",
+                    changeState = updateValue,
+                    skipflag    = args.skipflag,
+                    oldargs     = args
+                }
+                updateValue(args.key or Enum.KeyCode.Unknown)
+            end
+
+            function toggleObj:addColorpicker(args)
+                if not args.flag and args.text then args.flag = args.text end
+                if not args.flag then warn("incorrect arguments") return end
+
+                local colorpicker = Instance.new("Frame")
+                local cmid        = Instance.new("Frame")
+                local cfront      = Instance.new("Frame")
+                local cbutton     = Instance.new("TextButton")
+
+                library.multiZindex = library.multiZindex - 1
+                jigCount  = jigCount - 1
+                topStuff  = topStuff - 1
+
+                colorpicker.Parent           = toggleframe
+                colorpicker.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
+                colorpicker.BorderColor3     = Color3.fromRGB(0, 0, 0)
+                colorpicker.BorderSizePixel  = 3
+                colorpicker.Position         = args.second and UDim2.new(0.72, 4, 0.272, 0) or UDim2.new(0.86, 4, 0.272, 0)
+                colorpicker.Size             = UDim2.new(0, 20, 0, 10)
+
+                cmid.Name             = "mid"
+                cmid.Parent           = colorpicker
+                cmid.BackgroundColor3 = Color3.fromRGB(69, 23, 255)
+                cmid.BorderColor3     = Color3.fromRGB(30, 30, 30)
+                cmid.BorderSizePixel  = 2
+                cmid.Size             = UDim2.new(1, 0, 1, 0)
+
+                cfront.Name             = "front"
+                cfront.Parent           = cmid
+                cfront.BackgroundColor3 = Color3.fromRGB(240, 142, 214)
+                cfront.BorderColor3     = Color3.fromRGB(0, 0, 0)
+                cfront.Size             = UDim2.new(1, 0, 1, 0)
+
+                cbutton.Name              = "button2"
+                cbutton.Parent            = cfront
+                cbutton.BackgroundColor3  = Color3.fromRGB(255, 255, 255)
+                cbutton.BackgroundTransparency = 1.000
+                cbutton.Size              = UDim2.new(1, 0, 1, 0)
+                cbutton.Text              = ""
+                cbutton.Font              = Enum.Font.SourceSans
+                cbutton.TextColor3        = Color3.fromRGB(0, 0, 0)
+                cbutton.TextSize          = 14.000
+
+                local function updateValue(value)
+                    library.flags[args.flag] = value
+                    cfront.BackgroundColor3  = value
+                    if args.callback then args.callback(value) end
+                end
+
+                cbutton.MouseButton1Click:Connect(function()
+                    openColorPicker(cfront, library.flags[args.flag] or Color3.new(1,1,1), updateValue)
+                end)
+
+                table.insert(library.toInvis, colorpicker)
+                library.flags[args.flag]   = Color3.new(1,1,1)
+                library.options[args.flag] = {
+                    type        = "colorpicker",
+                    changeState = updateValue,
+                    skipflag    = args.skipflag,
+                    oldargs     = args
+                }
+                updateValue(args.color or Color3.new(1,1,1))
+            end
+
+            return toggleObj
+        end
+
+        -- Button
+        function group:addButton(args)
+            if not args.callback or not args.text then warn("missing args on button") return end
+
+            groupbox.Size = groupbox.Size + UDim2.new(0, 0, 0, 22)
+
+            local buttonframe = Instance.new("Frame")
+            local bg          = Instance.new("Frame")
+            local main        = Instance.new("Frame")
+            local button      = Instance.new("TextButton")
+            local gradient    = Instance.new("UIGradient")
+
+            buttonframe.Name             = "buttonframe"
+            buttonframe.Parent           = grouper
+            buttonframe.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
+            buttonframe.BackgroundTransparency = 1.000
+            buttonframe.BorderSizePixel  = 0
+            buttonframe.Size             = UDim2.new(1, 0, 0, 21)
+
+            bg.Name             = "bg"
+            bg.Parent           = buttonframe
+            bg.BackgroundColor3 = Color3.fromRGB(35, 35, 35)
+            bg.BorderColor3     = Color3.fromRGB(0, 0, 0)
+            bg.BorderSizePixel  = 2
+            bg.Position         = UDim2.new(0.02, -1, 0, 0)
+            bg.Size             = UDim2.new(0, 205, 0, 15)
+
+            main.Name             = "main"
+            main.Parent           = bg
+            main.BackgroundColor3 = Color3.fromRGB(35, 35, 35)
+            main.BorderColor3     = Color3.fromRGB(60, 60, 60)
+            main.Size             = UDim2.new(1, 0, 1, 0)
+
+            button.Name              = "button"
+            button.Parent            = main
+            button.BackgroundColor3  = Color3.fromRGB(35, 35, 35)
+            button.BackgroundTransparency = 1.000
+            button.BorderSizePixel   = 0
+            button.Size              = UDim2.new(1, 0, 1, 0)
+            button.Font              = Enum.Font.Code
+            button.Text              = args.text
+            button.TextColor3        = Color3.fromRGB(255, 255, 255)
+            button.TextSize          = 13.000
+            button.TextStrokeTransparency = 0.000
+
+            gradient.Color    = ColorSequence.new{
+                ColorSequenceKeypoint.new(0.00, Color3.fromRGB(105, 105, 105)),
+                ColorSequenceKeypoint.new(1.00, Color3.fromRGB(121, 121, 121))
+            }
+            gradient.Rotation = 90
+            gradient.Name     = "gradient"
+            gradient.Parent   = main
+
+            button.MouseButton1Click:Connect(function()
+                if not library.colorpicking then args.callback() end
+            end)
+            button.MouseEnter:Connect(function() main.BorderColor3 = library.libColor end)
+            button.MouseLeave:Connect(function() main.BorderColor3 = Color3.fromRGB(60, 60, 60) end)
+        end
+
+        -- Slider
+        function group:addSlider(args, sub)
+            if not args.flag or not args.max then warn("missing args on slider") return end
+
+            groupbox.Size = groupbox.Size + UDim2.new(0, 0, 0, 30)
+
+            local slider     = Instance.new("Frame")
+            local bg         = Instance.new("Frame")
+            local main       = Instance.new("Frame")
+            local fill       = Instance.new("Frame")
+            local button     = Instance.new("TextButton")
+            local valuetext  = Instance.new("TextLabel")
+            local UIGradient = Instance.new("UIGradient")
+            local text       = Instance.new("TextLabel")
+
+            slider.Name             = "slider"
+            slider.Parent           = grouper
+            slider.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
+            slider.BackgroundTransparency = 1.000
+            slider.BorderSizePixel  = 0
+            slider.Size             = UDim2.new(1, 0, 0, 30)
+
+            bg.Name             = "bg"
+            bg.Parent           = slider
+            bg.BackgroundColor3 = Color3.fromRGB(35, 35, 35)
+            bg.BorderColor3     = Color3.fromRGB(0, 0, 0)
+            bg.BorderSizePixel  = 2
+            bg.Position         = UDim2.new(0.02, -1, 0, 16)
+            bg.Size             = UDim2.new(0, 205, 0, 10)
+
+            main.Name             = "main"
+            main.Parent           = bg
+            main.BackgroundColor3 = Color3.fromRGB(35, 35, 35)
+            main.BorderColor3     = Color3.fromRGB(50, 50, 50)
+            main.Size             = UDim2.new(1, 0, 1, 0)
+
+            fill.Name             = "fill"
+            fill.Parent           = main
+            fill.BackgroundColor3 = library.libColor
+            fill.BackgroundTransparency = 0.200
+            fill.BorderSizePixel  = 0
+            fill.Size             = UDim2.new(0, 0, 1, 0)
+
+            button.Name              = "button"
+            button.Parent            = main
+            button.BackgroundColor3  = Color3.fromRGB(255, 255, 255)
+            button.BackgroundTransparency = 1.000
+            button.Size              = UDim2.new(0, 191, 1, 0)
+            button.Font              = Enum.Font.SourceSans
+            button.Text              = ""
+            button.TextColor3        = Color3.fromRGB(0, 0, 0)
+            button.TextSize          = 14.000
+
+            valuetext.Parent           = main
+            valuetext.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
+            valuetext.BackgroundTransparency = 1.000
+            valuetext.Position         = UDim2.new(0.5, 0, 0.5, 0)
+            valuetext.Font             = Enum.Font.Code
+            valuetext.Text             = "0"
+            valuetext.TextColor3       = Color3.fromRGB(255, 255, 255)
+            valuetext.TextSize         = 14.000
+            valuetext.TextStrokeTransparency = 0.000
+
+            UIGradient.Color    = ColorSequence.new{
+                ColorSequenceKeypoint.new(0.00, Color3.fromRGB(105, 105, 105)),
+                ColorSequenceKeypoint.new(1.00, Color3.fromRGB(121, 121, 121))
+            }
+            UIGradient.Rotation = 90
+            UIGradient.Parent   = main
+
+            text.Name             = "text"
+            text.Parent           = slider
+            text.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
+            text.BackgroundTransparency = 1.000
+            text.Position         = UDim2.new(0.03, -1, 0, 7)
+            text.ZIndex           = 2
+            text.Font             = Enum.Font.Code
+            text.Text             = args.text or args.flag
+            text.TextColor3       = Color3.fromRGB(244, 244, 244)
+            text.TextSize         = 13.000
+            text.TextStrokeTransparency = 0.000
+            text.TextXAlignment   = Enum.TextXAlignment.Left
+
+            local entered  = false
+            local scrolling = false
+            args.min = args.min or 0
+            local precision = args.precision or 0
+
+            local function updateValue(value)
+                if library.colorpicking then return end
+                local percent = (value - args.min) / (args.max - args.min)
+                fill:TweenSize(UDim2.new(percent, 0, 1, 0), Enum.EasingDirection.In, Enum.EasingStyle.Sine, 0.01)
+                local display = tostring(value)
+                if precision > 0 then
+                    display = string.format("%." .. precision .. "f", value)
+                end
+                if sub then display = display .. sub end
+                valuetext.Text = display
+                library.flags[args.flag] = value
+                if args.callback then args.callback(value) end
+            end
+
+            local function updateScroll()
+                if scrolling or library.scrolling or not newTab.Visible or library.colorpicking then return end
+                while inputService:IsMouseButtonPressed(Enum.UserInputType.MouseButton1) and menu.Enabled do
+                    runService.RenderStepped:Wait()
+                    library.scrolling = true
+                    scrolling = true
+                    local value = args.min + ((mouse.X - button.AbsolutePosition.X) / button.AbsoluteSize.X) * (args.max - args.min)
+                    if precision > 0 then
+                        local multiplier = 10 ^ precision
+                        value = math.floor(value * multiplier) / multiplier
+                    else
+                        value = math.floor(value)
+                    end
+                    updateValue(math.clamp(value, args.min, args.max))
+                end
+                scrolling = false
+                library.scrolling = false
+            end
+
+            button.MouseEnter:Connect(function()
+                if library.colorpicking then return end
+                if scrolling or entered then return end
+                entered = true
+                main.BorderColor3 = library.libColor
+                while entered do task.wait() updateScroll() end
+            end)
+            button.MouseLeave:Connect(function()
+                entered = false
+                main.BorderColor3 = Color3.fromRGB(60, 60, 60)
+            end)
+
+            updateValue(args.value or 0)
+            library.flags[args.flag]   = args.value or 0
+            library.options[args.flag] = {
+                type        = "slider",
+                changeState = updateValue,
+                skipflag    = args.skipflag,
+                oldargs     = args
+            }
+        end
+
+        -- Textbox
+        function group:addTextbox(args)
+            if not args.flag then warn("missing args on textbox") return end
+
+            groupbox.Size = groupbox.Size + UDim2.new(0, 0, 0, 35)
+
+            local textbox  = Instance.new("Frame")
+            local bg       = Instance.new("Frame")
+            local main     = Instance.new("ScrollingFrame")
+            local box      = Instance.new("TextBox")
+            local gradient = Instance.new("UIGradient")
+            local text     = Instance.new("TextLabel")
+
+            box:GetPropertyChangedSignal('Text'):Connect(function()
+                if library.colorpicking then return end
+                library.flags[args.flag] = box.Text
+                args.value = box.Text
+                if args.callback then args.callback(box.Text) end
+            end)
+
+            textbox.Name             = "textbox"
+            textbox.Parent           = grouper
+            textbox.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
+            textbox.BackgroundTransparency = 1.000
+            textbox.BorderSizePixel  = 0
+            textbox.Size             = UDim2.new(1, 0, 0, 35)
+            textbox.ZIndex           = 10
+
+            bg.Name             = "bg"
+            bg.Parent           = textbox
+            bg.BackgroundColor3 = Color3.fromRGB(15,15,15)
+            bg.BorderColor3     = Color3.fromRGB(0, 0, 0)
+            bg.BorderSizePixel  = 2
+            bg.Position         = UDim2.new(0.02, -1, 0, 16)
+            bg.Size             = UDim2.new(0, 205, 0, 15)
+
+            main.Name             = "main"
+            main.Parent           = bg
+            main.Active           = true
+            main.BackgroundColor3 = Color3.fromRGB(15,15,15)
+            main.BorderColor3     = Color3.fromRGB(30, 30, 30)
+            main.Size             = UDim2.new(1, 0, 1, 0)
+            main.CanvasSize       = UDim2.new(0, 0, 0, 0)
+            main.ScrollBarThickness = 0
+
+            box.Name             = "box"
+            box.Parent           = main
+            box.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
+            box.BackgroundTransparency = 1.000
+            box.Selectable       = false
+            box.Size             = UDim2.new(1, 0, 1, 0)
+            box.Font             = Enum.Font.Code
+            box.Text             = args.value or ""
+            box.TextColor3       = Color3.fromRGB(255, 255, 255)
+            box.TextSize         = 13.000
+            box.TextStrokeTransparency = 0.000
+            box.TextXAlignment   = Enum.TextXAlignment.Left
+
+            gradient.Color    = ColorSequence.new{
+                ColorSequenceKeypoint.new(0.00, Color3.fromRGB(105, 105, 105)),
+                ColorSequenceKeypoint.new(1.00, Color3.fromRGB(121, 121, 121))
+            }
+            gradient.Rotation = 90
+            gradient.Name     = "gradient"
+            gradient.Parent   = main
+
+            text.Name             = "text"
+            text.Parent           = textbox
+            text.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
+            text.BackgroundTransparency = 1.000
+            text.Position         = UDim2.new(0.03, -1, 0, 7)
+            text.ZIndex           = 2
+            text.Font             = Enum.Font.Code
+            text.Text             = args.text or args.flag
+            text.TextColor3       = Color3.fromRGB(244, 244, 244)
+            text.TextSize         = 13.000
+            text.TextStrokeTransparency = 0.000
+            text.TextXAlignment   = Enum.TextXAlignment.Left
+
+            library.flags[args.flag]   = args.value or ""
+            library.options[args.flag] = {
+                type        = "textbox",
+                changeState = function(t) box.Text = t end,
+                skipflag    = args.skipflag,
+                oldargs     = args
+            }
+        end
+
+        -- Divider
+        function group:addDivider()
+            groupbox.Size = groupbox.Size + UDim2.new(0, 0, 0, 10)
+
+            local div  = Instance.new("Frame")
+            local bg   = Instance.new("Frame")
+            local main = Instance.new("Frame")
+
+            div.Name             = "div"
+            div.Parent           = grouper
+            div.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
+            div.BackgroundTransparency = 1.000
+            div.BorderSizePixel  = 0
+            div.Size             = UDim2.new(0, 202, 0, 10)
+
+            bg.Name             = "bg"
+            bg.Parent           = div
+            bg.BackgroundColor3 = Color3.fromRGB(35, 35, 35)
+            bg.BorderColor3     = Color3.fromRGB(0, 0, 0)
+            bg.BorderSizePixel  = 2
+            bg.Position         = UDim2.new(0.02, 0, 0, 4)
+            bg.Size             = UDim2.new(0, 191, 0, 1)
+
+            main.Name             = "main"
+            main.Parent           = bg
+            main.BackgroundColor3 = Color3.fromRGB(35, 35, 35)
+            main.BorderColor3     = Color3.fromRGB(60, 60, 60)
+            main.Size             = UDim2.new(0, 191, 0, 1)
+        end
+
+        -- List
+        function group:addList(args)
+            if not args.flag or not args.values then warn("missing args on list") return end
+
+            groupbox.Size = groupbox.Size + UDim2.new(0, 0, 0, 35)
+            library.multiZindex = library.multiZindex - 1
+
+            local list        = Instance.new("Frame")
+            local bg          = Instance.new("Frame")
+            local main        = Instance.new("ScrollingFrame")
+            local button      = Instance.new("TextButton")
+            local dumbtriangle = Instance.new("ImageLabel")
+            local valuetext   = Instance.new("TextLabel")
+            local gradient    = Instance.new("UIGradient")
+            local text        = Instance.new("TextLabel")
+            local frame       = Instance.new("Frame")
+            local holder      = Instance.new("Frame")
+            local UIListLayout = Instance.new("UIListLayout")
+
+            list.Name             = "list"
+            list.Parent           = grouper
+            list.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
+            list.BackgroundTransparency = 1.000
+            list.BorderSizePixel  = 0
+            list.Size             = UDim2.new(1, 0, 0, 35)
+            list.ZIndex           = library.multiZindex
+
+            bg.Name             = "bg"
+            bg.Parent           = list
+            bg.BackgroundColor3 = Color3.fromRGB(35, 35, 35)
+            bg.BorderColor3     = Color3.fromRGB(0, 0, 0)
+            bg.BorderSizePixel  = 2
+            bg.Position         = UDim2.new(0.02, -1, 0, 16)
+            bg.Size             = UDim2.new(0, 205, 0, 15)
+
+            main.Name             = "main"
+            main.Parent           = bg
+            main.Active           = true
+            main.BackgroundColor3 = Color3.fromRGB(35, 35, 35)
+            main.BorderColor3     = Color3.fromRGB(60, 60, 60)
+            main.Size             = UDim2.new(1, 0, 1, 0)
+            main.CanvasSize       = UDim2.new(0, 0, 0, 0)
+            main.ScrollBarThickness = 0
+
+            button.Name              = "button"
+            button.Parent            = main
+            button.BackgroundColor3  = Color3.fromRGB(255, 255, 255)
+            button.BackgroundTransparency = 1.000
+            button.Size              = UDim2.new(0, 191, 1, 0)
+            button.Font              = Enum.Font.SourceSans
+            button.Text              = ""
+            button.TextColor3        = Color3.fromRGB(0, 0, 0)
+            button.TextSize          = 14.000
+
+            dumbtriangle.Name             = "dumbtriangle"
+            dumbtriangle.Parent           = main
+            dumbtriangle.BackgroundColor3 = Color3.fromRGB(0, 0, 0)
+            dumbtriangle.BackgroundTransparency = 1.000
+            dumbtriangle.BorderSizePixel  = 0
+            dumbtriangle.Position         = UDim2.new(1, -11, 0.5, -3)
+            dumbtriangle.Size             = UDim2.new(0, 7, 0, 6)
+            dumbtriangle.ZIndex           = 3
+            dumbtriangle.Image            = "rbxassetid://8532000591"
+
+            valuetext.Name             = "valuetext"
+            valuetext.Parent           = main
+            valuetext.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
+            valuetext.BackgroundTransparency = 1.000
+            valuetext.Position         = UDim2.new(0.002, 2, 0, 7)
+            valuetext.ZIndex           = 2
+            valuetext.Font             = Enum.Font.Code
+            valuetext.Text             = ""
+            valuetext.TextColor3       = Color3.fromRGB(244, 244, 244)
+            valuetext.TextSize         = 13.000
+            valuetext.TextStrokeTransparency = 0.000
+            valuetext.TextXAlignment   = Enum.TextXAlignment.Left
+
+            gradient.Color    = ColorSequence.new{
+                ColorSequenceKeypoint.new(0.00, Color3.fromRGB(105, 105, 105)),
+                ColorSequenceKeypoint.new(1.00, Color3.fromRGB(121, 121, 121))
+            }
+            gradient.Rotation = 90
+            gradient.Name     = "gradient"
+            gradient.Parent   = main
+
+            text.Name             = "text"
+            text.Parent           = list
+            text.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
+            text.BackgroundTransparency = 1.000
+            text.Position         = UDim2.new(0.03, -1, 0, 7)
+            text.ZIndex           = 2
+            text.Font             = Enum.Font.Code
+            text.Text             = args.text or args.flag
+            text.TextColor3       = Color3.fromRGB(244, 244, 244)
+            text.TextSize         = 13.000
+            text.TextStrokeTransparency = 0.000
+            text.TextXAlignment   = Enum.TextXAlignment.Left
+
+            frame.Name             = "frame"
+            frame.Parent           = list
+            frame.BackgroundColor3 = Color3.fromRGB(35, 35, 35)
+            frame.BorderColor3     = Color3.fromRGB(0, 0, 0)
+            frame.BorderSizePixel  = 2
+            frame.Position         = UDim2.new(0.03, -1, 0.605, 15)
+            frame.Size             = UDim2.new(0, 203, 0, 0)
+            frame.Visible          = false
+            frame.ZIndex           = library.multiZindex
+
+            holder.Name             = "holder"
+            holder.Parent           = frame
+            holder.BackgroundColor3 = Color3.fromRGB(35, 35, 35)
+            holder.BorderColor3     = Color3.fromRGB(60, 60, 60)
+            holder.Size             = UDim2.new(1, 0, 1, 0)
+
+            UIListLayout.Parent    = holder
+            UIListLayout.SortOrder = Enum.SortOrder.LayoutOrder
+
+            local function updateValue(value)
+                if value == nil then valuetext.Text = "nil" return end
+
+                if args.multiselect then
+                    if type(value) == "string" then
+                        if not table.find(library.options[args.flag].values, value) then return end
+                        if table.find(library.flags[args.flag], value) then
+                            for i, v in pairs(library.flags[args.flag]) do
+                                if v == value then table.remove(library.flags[args.flag], i) end
+                            end
+                        else
+                            table.insert(library.flags[args.flag], value)
+                        end
+                    else
+                        library.flags[args.flag] = value
+                    end
+
+                    local buttonText = ""
+                    for i, v in pairs(library.flags[args.flag]) do
+                        buttonText = buttonText .. v .. (i ~= #library.flags[args.flag] and "," or "")
+                    end
+                    if buttonText == "" then buttonText = "..." end
+
+                    for _, v in next, holder:GetChildren() do
+                        if v.ClassName ~= "Frame" then continue end
+                        if v.off then
+                            v.off.TextColor3 = Color3.new(0.65,0.65,0.65)
+                            for _, _v in next, library.flags[args.flag] do
+                                if v.Name == _v then v.off.TextColor3 = Color3.new(1,1,1) end
+                            end
+                        end
+                    end
+                    valuetext.Text = buttonText
+                    if args.callback then args.callback(library.flags[args.flag]) end
+                else
+                    if not table.find(library.options[args.flag].values, value) then
+                        value = library.options[args.flag].values[1]
+                    end
+                    library.flags[args.flag] = value
+
+                    for _, v in next, holder:GetChildren() do
+                        if v.ClassName ~= "Frame" then continue end
+                        if v.off then
+                            v.off.TextColor3 = Color3.new(0.65,0.65,0.65)
+                            if v.Name == library.flags[args.flag] then v.off.TextColor3 = Color3.new(1,1,1) end
+                        end
+                    end
+                    frame.Visible = false
+                    if library.flags[args.flag] then
+                        valuetext.Text = library.flags[args.flag]
+                        if args.callback then args.callback(library.flags[args.flag]) end
+                    end
+                end
+            end
+
+            local function refresh(tbl)
+                for _, v in next, holder:GetChildren() do
+                    if v.ClassName == "Frame" then v:Destroy() end
+                end
+                frame.Size = UDim2.new(0, 203, 0, 0)
+
+                for _, v in pairs(tbl) do
+                    frame.Size = frame.Size + UDim2.new(0, 0, 0, 20)
+
+                    local option   = Instance.new("Frame")
+                    local button_2 = Instance.new("TextButton")
+                    local text_2   = Instance.new("TextLabel")
+
+                    option.Name             = v
+                    option.Parent           = holder
+                    option.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
+                    option.BackgroundTransparency = 1.000
+                    option.Size             = UDim2.new(1, 0, 0, 20)
+
+                    button_2.Parent            = option
+                    button_2.BackgroundColor3  = Color3.fromRGB(35, 35, 35)
+                    button_2.BackgroundTransparency = 0.850
+                    button_2.BorderSizePixel   = 0
+                    button_2.Size              = UDim2.new(1, 0, 1, 0)
+                    button_2.Font              = Enum.Font.SourceSans
+                    button_2.Text              = ""
+                    button_2.TextColor3        = Color3.fromRGB(0, 0, 0)
+                    button_2.TextSize          = 14.000
+
+                    text_2.Name             = "off"
+                    text_2.Parent           = option
+                    text_2.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
+                    text_2.BackgroundTransparency = 1.000
+                    text_2.Position         = UDim2.new(0, 4, 0, 0)
+                    text_2.Size             = UDim2.new(0, 0, 1, 0)
+                    text_2.Font             = Enum.Font.Code
+                    text_2.Text             = v
+                    text_2.TextColor3       = args.multiselect and Color3.new(0.65,0.65,0.65) or Color3.new(1,1,1)
+                    text_2.TextSize         = 14.000
+                    text_2.TextStrokeTransparency = 0.000
+                    text_2.TextXAlignment   = Enum.TextXAlignment.Left
+
+                    button_2.MouseButton1Click:Connect(function() updateValue(v) end)
+                end
+
+                library.options[args.flag].values = tbl
+                updateValue(table.find(library.options[args.flag].values, library.flags[args.flag]) and library.flags[args.flag] or library.options[args.flag].values[1])
+            end
+
+            button.MouseButton1Click:Connect(function()
+                if not library.colorpicking then frame.Visible = not frame.Visible end
+            end)
+            button.MouseEnter:Connect(function() main.BorderColor3 = library.libColor end)
+            button.MouseLeave:Connect(function() main.BorderColor3 = Color3.fromRGB(60, 60, 60) end)
+
+            table.insert(library.toInvis, frame)
+            library.flags[args.flag]   = args.multiselect and {} or ""
+            library.options[args.flag] = {
+                type        = "list",
+                changeState = updateValue,
+                values      = args.values,
+                refresh     = refresh,
+                skipflag    = args.skipflag,
+                oldargs     = args
+            }
+
+            refresh(args.values)
+            updateValue(args.value or (not args.multiselect and args.values[1] or "default"))
+        end
+
+        -- Configbox
+        function group:addConfigbox(args)
+            if not args.flag or not args.values then warn("missing args on configbox") return end
+
+            groupbox.Size = groupbox.Size + UDim2.new(0, 0, 0, 138)
+            library.multiZindex = library.multiZindex - 1
+
+            local list2       = Instance.new("Frame")
+            local frame       = Instance.new("Frame")
+            local main        = Instance.new("Frame")
+            local holder      = Instance.new("ScrollingFrame")
+            local UIListLayout = Instance.new("UIListLayout")
+            local dwn         = Instance.new("ImageLabel")
+            local up          = Instance.new("ImageLabel")
+
+            list2.Name             = "list2"
+            list2.Parent           = grouper
+            list2.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
+            list2.BackgroundTransparency = 1.000
+            list2.BorderSizePixel  = 0
+            list2.Size             = UDim2.new(1, 0, 0, 138)
+
+            frame.Name             = "frame"
+            frame.Parent           = list2
+            frame.BackgroundColor3 = Color3.fromRGB(35, 35, 35)
+            frame.BorderColor3     = Color3.fromRGB(0, 0, 0)
+            frame.BorderSizePixel  = 2
+            frame.Position         = UDim2.new(0.02, -1, 0.044, 0)
+            frame.Size             = UDim2.new(0, 205, 0, 128)
+
+            main.Name             = "main"
+            main.Parent           = frame
+            main.BackgroundColor3 = Color3.fromRGB(18, 18, 18)
+            main.BorderColor3     = Color3.fromRGB(30,30,30)
+            main.Size             = UDim2.new(1, 0, 1, 0)
+
+            holder.Name             = "holder"
+            holder.Parent           = main
+            holder.Active           = true
+            holder.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
+            holder.BackgroundTransparency = 1.000
+            holder.BorderSizePixel  = 0
+            holder.Position         = UDim2.new(0, 0, 0.0057, 0)
+            holder.Size             = UDim2.new(1, 0, 1, 0)
+            holder.CanvasSize       = UDim2.new(0, 0, 0, 0)
+            holder.ScrollBarThickness = 0
+            holder.AutomaticCanvasSize = Enum.AutomaticSize.Y
+            holder.ScrollingEnabled = true
+
+            UIListLayout.Parent = holder
+
+            dwn.Name             = "dwn"
+            dwn.Parent           = frame
+            dwn.BackgroundTransparency = 1.000
+            dwn.BorderSizePixel  = 0
+            dwn.Position         = UDim2.new(0.93, 4, 1, -9)
+            dwn.Size             = UDim2.new(0, 7, 0, 6)
+            dwn.ZIndex           = 3
+            dwn.Image            = "rbxassetid://8548723563"
+            dwn.Visible          = false
+
+            up.Name             = "up"
+            up.Parent           = frame
+            up.BackgroundTransparency = 1.000
+            up.BorderSizePixel  = 0
+            up.Position         = UDim2.new(0, 3, 0, 3)
+            up.Size             = UDim2.new(0, 7, 0, 6)
+            up.ZIndex           = 3
+            up.Image            = "rbxassetid://8548757311"
+            up.Visible          = false
+
+            local function updateValue(value)
+                if value == nil then return end
+                if not table.find(library.options[args.flag].values, value) then
+                    value = library.options[args.flag].values[1]
+                end
+                library.flags[args.flag] = value
+
+                for _, v in next, holder:GetChildren() do
+                    if v.ClassName ~= "Frame" then continue end
+                    if v.text then
+                        v.text.TextColor3 = (v.text.Text == library.flags[args.flag]) and library.libColor or Color3.fromRGB(255,255,255)
+                    end
+                end
+
+                if args.callback then args.callback(library.flags[args.flag]) end
+                holder.Visible = true
+            end
+
+            holder:GetPropertyChangedSignal("CanvasPosition"):Connect(function()
+                up.Visible  = (holder.CanvasPosition.Y > 1)
+                dwn.Visible = (holder.CanvasPosition.Y + 1 < (holder.AbsoluteCanvasSize.Y - holder.AbsoluteSize.Y))
+            end)
+
+            local function refresh(tbl)
+                for _, v in next, holder:GetChildren() do
+                    if v.ClassName == "Frame" then v:Destroy() end
+                end
+
+                for _, v in pairs(tbl) do
+                    local item   = Instance.new("Frame")
+                    local btn    = Instance.new("TextButton")
+                    local lbl    = Instance.new("TextLabel")
+
+                    item.Name             = v
+                    item.Parent           = holder
+                    item.Active           = true
+                    item.BackgroundTransparency = 1.000
+                    item.BorderSizePixel  = 0
+                    item.Size             = UDim2.new(1, 0, 0, 18)
+
+                    btn.Parent            = item
+                    btn.BackgroundColor3  = Color3.fromRGB(18, 18, 18)
+                    btn.BackgroundTransparency = 1
+                    btn.BorderSizePixel   = 0
+                    btn.Size              = UDim2.new(1, 0, 1, 0)
+                    btn.Text              = ""
+                    btn.TextTransparency  = 1.000
+
+                    lbl.Name             = 'text'
+                    lbl.Parent           = item
+                    lbl.BackgroundTransparency = 1.000
+                    lbl.Size             = UDim2.new(1, 0, 0, 18)
+                    lbl.Font             = Enum.Font.Code
+                    lbl.Text             = v
+                    lbl.TextColor3       = Color3.fromRGB(255, 255, 255)
+                    lbl.TextSize         = 14.000
+                    lbl.TextStrokeTransparency = 0.000
+
+                    btn.MouseButton1Click:Connect(function() updateValue(v) end)
+                end
+
+                holder.Visible = true
+                library.options[args.flag].values = tbl
+                updateValue(table.find(library.options[args.flag].values, library.flags[args.flag]) and library.flags[args.flag] or library.options[args.flag].values[1])
+            end
+
+            library.flags[args.flag]   = ""
+            library.options[args.flag] = {
+                type        = "cfg",
+                changeState = updateValue,
+                values      = args.values,
+                refresh     = refresh,
+                skipflag    = args.skipflag,
+                oldargs     = args
+            }
+
+            refresh(args.values)
+            updateValue(args.value or (args.values[1] or ""))
+        end
+
+        -- Colorpicker (group level)
+        function group:addColorpicker(args)
+            if not args.flag then warn("missing args on colorpicker") return end
+
+            groupbox.Size = groupbox.Size + UDim2.new(0, 0, 0, 20)
+            library.multiZindex = library.multiZindex - 1
+            jigCount  = jigCount - 1
+            topStuff  = topStuff - 1
+
+            local cpframe  = Instance.new("Frame")
+            local cmid     = Instance.new("Frame")
+            local cfront   = Instance.new("Frame")
+            local ctext    = Instance.new("TextLabel")
+            local cp2      = Instance.new("Frame")
+            local cbutton  = Instance.new("TextButton")
+
+            cpframe.Name             = "colorpicker"
+            cpframe.Parent           = grouper
+            cpframe.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
+            cpframe.BackgroundTransparency = 1.000
+            cpframe.BorderSizePixel  = 0
+            cpframe.Size             = UDim2.new(1, 0, 0, 20)
+            cpframe.ZIndex           = topStuff
+
+            ctext.Name             = "text"
+            ctext.Parent           = cpframe
+            ctext.BackgroundTransparency = 1.000
+            ctext.Position         = UDim2.new(0.02, -1, 0, 10)
+            ctext.Font             = Enum.Font.Code
+            ctext.Text             = args.text or args.flag
+            ctext.TextColor3       = Color3.fromRGB(244, 244, 244)
+            ctext.TextSize         = 13.000
+            ctext.TextStrokeTransparency = 0.000
+            ctext.TextXAlignment   = Enum.TextXAlignment.Left
+
+            cbutton.Name              = "button"
+            cbutton.Parent            = cpframe
+            cbutton.BackgroundTransparency = 1.000
+            cbutton.BorderSizePixel   = 0
+            cbutton.Size              = UDim2.new(1, 0, 1, 0)
+            cbutton.Font              = Enum.Font.SourceSans
+            cbutton.Text              = ""
+            cbutton.TextSize          = 14.000
+
+            cp2.Name             = "colorpicker"
+            cp2.Parent           = cpframe
+            cp2.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
+            cp2.BorderColor3     = Color3.fromRGB(0, 0, 0)
+            cp2.BorderSizePixel  = 3
+            cp2.Position         = UDim2.new(0.86, 4, 0.272, 0)
+            cp2.Size             = UDim2.new(0, 20, 0, 10)
+
+            cmid.Name             = "mid"
+            cmid.Parent           = cp2
+            cmid.BackgroundColor3 = Color3.fromRGB(69, 23, 255)
+            cmid.BorderColor3     = Color3.fromRGB(30, 30, 30)
+            cmid.BorderSizePixel  = 2
+            cmid.Size             = UDim2.new(1, 0, 1, 0)
+
+            cfront.Name             = "front"
+            cfront.Parent           = cmid
+            cfront.BackgroundColor3 = Color3.fromRGB(240, 142, 214)
+            cfront.BorderColor3     = Color3.fromRGB(0, 0, 0)
+            cfront.Size             = UDim2.new(1, 0, 1, 0)
+
+            local function updateValue(value)
+                library.flags[args.flag] = value
+                cfront.BackgroundColor3  = value
+                if args.callback then args.callback(value) end
+            end
+
+            cbutton.MouseButton1Click:Connect(function()
+                openColorPicker(cfront, library.flags[args.flag] or Color3.new(1,1,1), updateValue)
+            end)
+
+            table.insert(library.toInvis, colorpicker)
+            library.flags[args.flag]   = Color3.new(1,1,1)
+            library.options[args.flag] = {
+                type        = "colorpicker",
+                changeState = updateValue,
+                skipflag    = args.skipflag,
+                oldargs     = args
+            }
+            updateValue(args.color or Color3.new(1,1,1))
+        end
+
+        -- Keybind (group level)
+        function group:addKeybind(args)
+            if not args.flag then warn("missing args on keybind") return end
+
+            groupbox.Size = groupbox.Size + UDim2.new(0, 0, 0, 20)
+            local waiting = false
+            local currentConnection = nil
+
+            local keybind = Instance.new("Frame")
+            local ktext   = Instance.new("TextLabel")
+            local kbutton = Instance.new("TextButton")
+
+            keybind.Parent           = grouper
+            keybind.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
+            keybind.BackgroundTransparency = 1.000
+            keybind.BorderSizePixel  = 0
+            keybind.Size             = UDim2.new(1, 0, 0, 20)
+
+            ktext.Parent           = keybind
+            ktext.BackgroundTransparency = 1.000
+            ktext.Position         = UDim2.new(0.02, -1, 0, 10)
+            ktext.Font             = Enum.Font.Code
+            ktext.Text             = args.text or args.flag
+            ktext.TextColor3       = Color3.fromRGB(244, 244, 244)
+            ktext.TextSize         = 13.000
+            ktext.TextStrokeTransparency = 0.000
+            ktext.TextXAlignment   = Enum.TextXAlignment.Left
+
+            kbutton.Parent           = keybind
+            kbutton.BackgroundColor3 = Color3.fromRGB(35, 35, 35)
+            kbutton.BorderColor3     = Color3.fromRGB(60, 60, 60)
+            kbutton.BorderSizePixel  = 1
+            kbutton.Position         = UDim2.new(0.72, 4, 0.272, 0)
+            kbutton.Size             = UDim2.new(0, 51, 0, 10)
+            kbutton.Font             = Enum.Font.Code
+            kbutton.Text             = "..."
+            kbutton.TextColor3       = Color3.fromRGB(155, 155, 155)
+            kbutton.TextSize         = 11
+
+            local function updateValue(val)
+                if library.colorpicking then return end
+                library.flags[args.flag] = val
+                kbutton.Text = getKeyDisplay(val)
+                kbutton.TextColor3 = Color3.fromRGB(200, 200, 200)
+            end
+
+            kbutton.MouseButton1Click:Connect(function()
+                if library.colorpicking or waiting then return end
+                waiting = true
+                kbutton.Text = "..."
+                kbutton.TextColor3 = library.libColor
+                kbutton.BorderColor3 = library.libColor
+                
+                if currentConnection then currentConnection:Disconnect() end
+                currentConnection = inputService.InputBegan:Connect(function(key, gp)
+                    if gp then return end
+                    local keyCode = key.KeyCode == Enum.KeyCode.Unknown and key.UserInputType or key.KeyCode
+                    
+                    local blacklisted = false
+                    for _, v in pairs(library.blacklisted) do
+                        if keyCode == v then blacklisted = true break end
+                    end
+                    
+                    if not blacklisted and keyCode ~= Enum.KeyCode.Unknown then
+                        waiting = false
+                        library.flags[args.flag] = keyCode
+                        kbutton.Text = getKeyDisplay(keyCode)
+                        kbutton.TextColor3 = Color3.fromRGB(200, 200, 200)
+                        kbutton.BorderColor3 = Color3.fromRGB(60, 60, 60)
+                        if args.callback then args.callback(keyCode) end
+                        currentConnection:Disconnect()
+                        currentConnection = nil
+                    end
+                end)
+            end)
+
+            library.flags[args.flag]   = args.key or Enum.KeyCode.Unknown
+            library.options[args.flag] = {
+                type        = "keybind",
+                changeState = updateValue,
+                skipflag    = args.skipflag,
+                oldargs     = args
+            }
+            updateValue(args.key or Enum.KeyCode.Unknown)
+        end
+
+        return group, groupbox
+    end
+
+    return tab
+end
+
+-- =============================================
+-- CONFIG HELPERS
+-- =============================================
+local function contains(list, x)
+    for _, v in pairs(list) do if v == x then return true end end
+    return false
+end
+
+function library:createConfig()
+    local name = library.flags["config_name"]
+    if not library.options["selected_config"] then library:notify("Config system not ready") return end
+    if contains(library.options["selected_config"].values, name) then return library:notify(name .. ".cfg already exists!") end
+    if name == "" then return library:notify("Put a name goofy") end
+
+    local jig = {}
+    for i, v in next, library.flags do
+        if library.options[i] and library.options[i].skipflag then continue end
+        if typeof(v) == "Color3" then
+            jig[i] = {v.R, v.G, v.B}
+        elseif typeof(v) == "EnumItem" then
+            local parts = string.split(tostring(v), ".")
+            jig[i] = #parts >= 3 and {parts[2], parts[3]} or tostring(v)
+        else
+            jig[i] = v
+        end
+    end
+
+    if not isfolder("TinkerCFGS") then makefolder("TinkerCFGS") end
+    writefile("TinkerCFGS/" .. name .. ".cfg", game:GetService("HttpService"):JSONEncode(jig))
+    library:notify("Succesfully created config " .. name .. ".cfg!")
+    library:refreshConfigs()
+end
+
+function library:saveConfig()
+    local name = library.flags["selected_config"]
+    if not name or name == "" then library:notify("No config selected") return end
+
+    local jig = {}
+    for i, v in next, library.flags do
+        if library.options[i] and library.options[i].skipflag then continue end
+        if typeof(v) == "Color3" then
+            jig[i] = {v.R, v.G, v.B}
+        elseif typeof(v) == "EnumItem" then
+            local parts = string.split(tostring(v), ".")
+            jig[i] = #parts >= 3 and {parts[2], parts[3]} or tostring(v)
+        else
+            jig[i] = v
+        end
+    end
+
+    if not isfolder("TinkerCFGS") then makefolder("TinkerCFGS") end
+    writefile("TinkerCFGS/" .. name .. ".cfg", game:GetService("HttpService"):JSONEncode(jig))
+    library:notify("Succesfully updated config " .. name .. ".cfg!")
+    library:refreshConfigs()
+end
+
+function library:loadConfig()
+    local name = library.flags["selected_config"]
+    if not name or name == "" then library:notify("No config selected") return end
+    if not isfile("TinkerCFGS/" .. name .. ".cfg") then library:notify("Config file not found!") return end
+
+    local config = game:GetService("HttpService"):JSONDecode(readfile("TinkerCFGS/" .. name .. ".cfg"))
+
+    for i, v in next, library.options do
+        task.spawn(function()
+            pcall(function()
+                if config[i] then
+                    if v.type == "colorpicker" then
+                        v.changeState(Color3.new(config[i][1], config[i][2], config[i][3]))
+                    elseif v.type == "keybind" then
+                        if type(config[i]) == "table" then
+                            v.changeState(Enum[config[i][1]][config[i][2]])
+                        else
+                            v.changeState(Enum.KeyCode[config[i]] or Enum.KeyCode.Unknown)
+                        end
+                    else
+                        if config[i] ~= library.flags[i] then v.changeState(config[i]) end
+                    end
+                else
+                    if v.type == "toggle" then v.changeState(false)
+                    elseif v.type == "slider" then v.changeState(v.oldargs.value or 0)
+                    elseif v.type == "textbox" or v.type == "list" or v.type == "cfg" then v.changeState(v.oldargs.value or "")
+                    elseif v.type == "colorpicker" then v.changeState(v.oldargs.color or Color3.new(1,1,1))
+                    elseif v.type == "keybind" then v.changeState(v.oldargs.key or Enum.KeyCode.Unknown)
+                    end
+                end
+            end)
+        end)
+    end
+    library:notify("Succesfully loaded config " .. name .. ".cfg!")
+end
+
+function library:refreshConfigs()
+    if not isfolder("TinkerCFGS") then makefolder("TinkerCFGS") end
+    local tbl = {}
+    for _, v in next, listfiles("TinkerCFGS") do
+        local name = string.match(v, "([^/]+)%.cfg$")
+        if name then table.insert(tbl, name) end
+    end
+    if library.options["selected_config"] then
+        library.options["selected_config"].refresh(tbl)
+    end
+end
+
+function library:deleteConfig()
+    local name = library.flags["selected_config"]
+    if not name or name == "" then library:notify("No config selected") return end
+    if isfile("TinkerCFGS/" .. name .. ".cfg") then
+        delfile("TinkerCFGS/" .. name .. ".cfg")
+        library:refreshConfigs()
+        library:notify("Config " .. name .. " deleted!")
+    else
+        library:notify("Config not found")
+    end
+end
+
+-- =============================================
+-- CREATE TABS
+-- =============================================
+local legitTab    = library:addTab("Legit")
+local rageTab     = library:addTab("Rage")
+local visualsTab  = library:addTab("Visuals")
+local mobileTab   = library:addTab("Mobile")
+local settingsTab = library:addTab("Settings")
+
+-- =============================================
+-- LEGIT TAB
+-- =============================================
+
+-- Aimbot Group
+local aimbotGroup = legitTab:createGroup('left', 'Aimbot Settings')
+aimbotGroup:addDivider()
+aimbotGroup:addToggle({text = "Enable Aimbot", flag = "aimbot_enabled", value = false, callback = function(s) library:notify("Aimbot " .. (s and "ON" or "OFF")) end})
+aimbotGroup:addSlider({text = "FOV Size", flag = "aimbot_fov", min = 50, max = 500, value = 150, callback = function(v) library.flags["aimbot_fov"] = v end}, "px")
+aimbotGroup:addColorpicker({text = "FOV Circle Color", flag = "aimbot_fov_color", color = Color3.fromRGB(255, 50, 50), callback = function(c) library.flags["aimbot_fov_color"] = c end})
+aimbotGroup:addSlider({text = "Range", flag = "aimbot_range", min = 100, max = 700, value = 500, callback = function(v) library.flags["aimbot_range"] = v end}, "m")
+aimbotGroup:addSlider({text = "Smoothing", flag = "aimbot_smoothing", min = 1, max = 10, value = 1, callback = function(v) library.flags["aimbot_smoothing"] = v end})
+aimbotGroup:addSlider({text = "Prediction", flag = "aimbot_prediction", min = 0, max = 10, value = 10, callback = function(v) library.flags["aimbot_prediction"] = v end})
+aimbotGroup:addToggle({text = "Show FOV Circle", flag = "aimbot_showfov", value = true, callback = function(s) library.flags["aimbot_showfov"] = s end})
+aimbotGroup:addKeybind({text = "Aimbot Hotkey", flag = "aimbot_hotkey", key = Enum.KeyCode.Unknown, callback = function(k) library:notify("Aimbot hotkey: " .. tostring(k)) end})
+
+-- Raid Filters Group
+local raidGroup = legitTab:createGroup('left', 'Raid Filters')
+raidGroup:addDivider()
+raidGroup:addToggle({text = "Skip Lying", flag = "aimbot_skip_lying", value = false, callback = function(s) library.flags["aimbot_skip_lying"] = s end})
+raidGroup:addToggle({text = "Skip NPC", flag = "aimbot_skip_npc", value = false, callback = function(s) library.flags["aimbot_skip_npc"] = s end})
+raidGroup:addToggle({text = "Team Check", flag = "aimbot_team_check", value = false, callback = function(s) library.flags["aimbot_team_check"] = s end})
+
+-- =============================================
+-- RAGE TAB
+-- =============================================
+
+-- Silent Aim Group
+local silentGroup = rageTab:createGroup('right', 'Silent Aim')
+silentGroup:addDivider()
+silentGroup:addToggle({text = "Enable Silent Aim", flag = "silent_aim_enabled", value = false, callback = function(s) library:notify("Silent Aim " .. (s and "ON" or "OFF")) end})
+silentGroup:addColorpicker({text = "FOV Color", flag = "silent_aim_fov_color", color = Color3.fromRGB(255, 50, 50), callback = function(c) library.flags["silent_aim_fov_color"] = c end})
+silentGroup:addColorpicker({text = "Line Color", flag = "silent_aim_line_color", color = Color3.fromRGB(255, 255, 0), callback = function(c) library.flags["silent_aim_line_color"] = c end})
+silentGroup:addSlider({text = "FOV Size", flag = "silent_aim_fov", min = 50, max = 400, value = 150, callback = function(v) library.flags["silent_aim_fov"] = v end}, "px")
+silentGroup:addSlider({text = "Line Thickness", flag = "silent_aim_line_thickness", min = 1, max = 5, value = 2, callback = function(v) library.flags["silent_aim_line_thickness"] = v end})
+silentGroup:addSlider({text = "Max Distance", flag = "silent_aim_distance", min = 100, max = 1200, value = 500, callback = function(v) library.flags["silent_aim_distance"] = v end}, "m")
+silentGroup:addToggle({text = "Show FOV Circle", flag = "silent_aim_showfov", value = true, callback = function(s) library.flags["silent_aim_showfov"] = s end})
+silentGroup:addKeybind({text = "Toggle Hotkey", flag = "silent_aim_hotkey", key = Enum.KeyCode.Unknown, callback = function(k) library:notify("Silent Aim hotkey: " .. tostring(k)) end})
+silentGroup:addList({text = "Activation Key", flag = "silent_aim_activation_key", values = {"RightButton","LeftButton","MiddleButton","Q","E","R","T","F","G","Z","X","C","V","B"}, value = "RightButton", callback = function(v) library.flags["silent_aim_activation_key"] = v end})
+
+-- Long Neck Group
+local longNeckGroup = rageTab:createGroup('left', 'Long Neck')
+longNeckGroup:addDivider()
+longNeckGroup:addToggle({text = "Enable Long Neck", flag = "longneck_enabled", value = false, callback = function(s) library:notify("Long Neck " .. (s and "ON" or "OFF")) end})
+longNeckGroup:addKeybind({text = "Hotkey", flag = "longneck_hotkey", key = Enum.KeyCode.Unknown, callback = function(k) library:notify("Long Neck hotkey: " .. tostring(k)) end})
+longNeckGroup:addSlider({text = "Strength", flag = "longneck_strength", min = 0, max = 20, value = 6.5, callback = function(v) library.flags["longneck_strength"] = v end})
+
+-- Jump Shoot Group
+local jumpShootGroup = rageTab:createGroup('left', 'Jump Shoot')
+jumpShootGroup:addDivider()
+jumpShootGroup:addToggle({text = "Enable Jump Shoot", flag = "jumpshoot_enabled", value = false, callback = function(s) library:notify("Jump Shoot " .. (s and "ON" or "OFF")) end})
+jumpShootGroup:addKeybind({text = "Hotkey", flag = "jumpshoot_hotkey", key = Enum.KeyCode.Unknown, callback = function(k) library:notify("Jump Shoot hotkey: " .. tostring(k)) end})
+
+-- Car Fly + Noclip Group
+local carGroup = rageTab:createGroup('center', 'Car Fly + Noclip')
+carGroup:addDivider()
+carGroup:addToggle({text = "Enable Fly", flag = "car_fly_enabled", value = false, callback = function(s) library:notify("Car Fly " .. (s and "ON" or "OFF")) end})
+carGroup:addToggle({text = "Enable Noclip", flag = "car_noclip_enabled", value = false, callback = function(s) library:notify("Car Noclip " .. (s and "ON" or "OFF")) end})
+carGroup:addKeybind({text = "Select Vehicle", flag = "car_select_key", key = Enum.KeyCode.Unknown, callback = function(k) library:notify("Select vehicle key: " .. tostring(k)) end})
+carGroup:addKeybind({text = "Fly Hotkey", flag = "car_fly_key", key = Enum.KeyCode.Unknown, callback = function(k) library:notify("Fly hotkey: " .. tostring(k)) end})
+carGroup:addKeybind({text = "Noclip Hotkey", flag = "car_noclip_key", key = Enum.KeyCode.Unknown, callback = function(k) library:notify("Noclip hotkey: " .. tostring(k)) end})
+carGroup:addKeybind({text = "Delete Vehicle", flag = "car_delete_key", key = Enum.KeyCode.Unknown, callback = function(k) library:notify("Delete key: " .. tostring(k)) end})
+carGroup:addKeybind({text = "Deselect", flag = "car_deselect_key", key = Enum.KeyCode.Unknown, callback = function(k) library:notify("Deselect key: " .. tostring(k)) end})
+carGroup:addSlider({text = "Fly Speed", flag = "car_fly_speed", min = 50, max = 500, value = 150, callback = function(v) library.flags["car_fly_speed"] = v end})
+carGroup:addSlider({text = "Up/Down Speed", flag = "car_up_speed", min = 5, max = 50, value = 15, callback = function(v) library.flags["car_up_speed"] = v end})
+carGroup:addSlider({text = "Acceleration", flag = "car_acceleration", min = 50, max = 500, value = 150, callback = function(v) library.flags["car_acceleration"] = v end})
+carGroup:addSlider({text = "Deceleration", flag = "car_deceleration", min = 50, max = 500, value = 200, callback = function(v) library.flags["car_deceleration"] = v end})
+carGroup:addButton({text = "Select Vehicle Under Cursor", callback = function() library:notify("Select vehicle under cursor") end})
+carGroup:addButton({text = "Delete Selected Vehicle", callback = function() library:notify("Delete selected vehicle") end})
+
+-- Boat Fly Group
+local boatFlyGroup = rageTab:createGroup('right', 'Boat Fly')
+boatFlyGroup:addDivider()
+boatFlyGroup:addToggle({text = "Enable Boat Fly", flag = "boat_fly_enabled", value = false, callback = function(s) library:notify("Boat Fly " .. (s and "ON" or "OFF")) end})
+boatFlyGroup:addSlider({text = "Fly Speed", flag = "boat_fly_speed", min = 50, max = 300, value = 150, callback = function(v) library.flags["boat_fly_speed"] = v end})
+boatFlyGroup:addSlider({text = "Up/Down Speed", flag = "boat_up_speed", min = 10, max = 200, value = 50, callback = function(v) library.flags["boat_up_speed"] = v end})
+boatFlyGroup:addSlider({text = "Turn Speed", flag = "boat_turn_speed", min = 1, max = 10, value = 2, callback = function(v) library.flags["boat_turn_speed"] = v end})
+boatFlyGroup:addKeybind({text = "Toggle Fly", flag = "boat_fly_hotkey", key = Enum.KeyCode.Unknown, callback = function(k) library:notify("Boat fly hotkey: " .. tostring(k)) end})
+boatFlyGroup:addKeybind({text = "Select Boat", flag = "boat_select_hotkey", key = Enum.KeyCode.Unknown, callback = function(k) library:notify("Boat select hotkey: " .. tostring(k)) end})
+boatFlyGroup:addKeybind({text = "Deselect Boat", flag = "boat_deselect_hotkey", key = Enum.KeyCode.Unknown, callback = function(k) library:notify("Boat deselect hotkey: " .. tostring(k)) end})
+boatFlyGroup:addButton({text = "Select Boat Under Cursor", callback = function() library:notify("Select boat under cursor") end})
+boatFlyGroup:addButton({text = "Deselect Boat", callback = function() library:notify("Deselect boat") end})
+
+-- Object Deleter Group
+local deleteGroup = rageTab:createGroup('left', 'Object Deleter')
+deleteGroup:addDivider()
+deleteGroup:addToggle({text = "Enable Deleter", flag = "deleter_enabled", value = false, callback = function(s) library:notify("Deleter " .. (s and "ON" or "OFF")) end})
+deleteGroup:addButton({text = "Delete Selected", callback = function() library:notify("Delete selected object") end})
+deleteGroup:addButton({text = "Restore All", callback = function() library:notify("Restore all deleted objects") end})
+deleteGroup:addButton({text = "Clear Storage", callback = function() library:notify("Storage cleared") end})
+
+-- =============================================
+-- VISUALS TAB
+-- =============================================
+
+-- ESP Settings Group
+local espGroup = visualsTab:createGroup('left', 'ESP Settings')
+espGroup:addDivider()
+espGroup:addToggle({text = "Enable ESP", flag = "esp_enabled", value = false, callback = function(s) library:notify("ESP " .. (s and "ON" or "OFF")) end})
+espGroup:addKeybind({text = "ESP Hotkey", flag = "esp_hotkey", key = Enum.KeyCode.Unknown, callback = function(k) library:notify("ESP hotkey: " .. tostring(k)) end})
+espGroup:addColorpicker({text = "ESP Visible Color", flag = "esp_color_visible", color = Color3.fromRGB(0, 110, 220), callback = function(c) library.flags["esp_color_visible"] = c end})
+espGroup:addColorpicker({text = "ESP Hidden Color", flag = "esp_color_hidden", color = Color3.fromRGB(255, 105, 180), callback = function(c) library.flags["esp_color_hidden"] = c end})
+espGroup:addSlider({text = "Render Distance", flag = "esp_distance", min = 200, max = 1500, value = 800, callback = function(v) library.flags["esp_distance"] = v end}, "m")
+espGroup:addSlider({text = "Fill Transparency", flag = "esp_fill_trans", min = 0, max = 1, value = 0.5, precision = 2, callback = function(v) library.flags["esp_fill_trans"] = v end})
+
+-- Ore ESP Group
+local oreEspGroup = visualsTab:createGroup('left', 'Ore ESP')
+oreEspGroup:addDivider()
+oreEspGroup:addToggle({text = "Enable Ore ESP", flag = "ore_esp_enabled", value = false, callback = function(s) library:notify("Ore ESP " .. (s and "ON" or "OFF")) end})
+oreEspGroup:addSlider({text = "Ore Render Distance", flag = "ore_esp_distance", min = 200, max = 1500, value = 500, callback = function(v) library.flags["ore_esp_distance"] = v end}, "m")
+oreEspGroup:addToggle({text = "Show Stone", flag = "ore_show_stone", value = true, callback = function(s) library:notify("Stone " .. (s and "shown" or "hidden")) end})
+oreEspGroup:addToggle({text = "Show Iron", flag = "ore_show_iron", value = true, callback = function(s) library:notify("Iron " .. (s and "shown" or "hidden")) end})
+oreEspGroup:addToggle({text = "Show Nitrate", flag = "ore_show_nitrate", value = true, callback = function(s) library:notify("Nitrate " .. (s and "shown" or "hidden")) end})
+oreEspGroup:addButton({text = "Rescan Ores", callback = function() library:notify("Ore ESP rescanned") end})
+
+-- Vehicle ESP Group
+local vespGroup = visualsTab:createGroup('left', 'Vehicle ESP')
+vespGroup:addDivider()
+vespGroup:addToggle({text = "Enable Vehicle ESP", flag = "vesp_enabled", value = false, callback = function(s) library:notify("Vehicle ESP " .. (s and "ON" or "OFF")) end})
+vespGroup:addKeybind({text = "Vehicle ESP Hotkey", flag = "vesp_hotkey", key = Enum.KeyCode.Unknown, callback = function(k) library:notify("Vehicle ESP hotkey: " .. tostring(k)) end})
+vespGroup:addSlider({text = "Render Distance", flag = "vesp_distance", min = 200, max = 3000, value = 1500, callback = function(v) library.flags["vesp_distance"] = v end}, "m")
+vespGroup:addColorpicker({text = "Truck Color", flag = "vesp_truck_color", color = Color3.fromRGB(255, 0, 0), callback = function(c) library.flags["vesp_truck_color"] = c end})
+vespGroup:addColorpicker({text = "Quad/Bike Color", flag = "vesp_quad_color", color = Color3.fromRGB(0, 255, 0), callback = function(c) library.flags["vesp_quad_color"] = c end})
+vespGroup:addColorpicker({text = "Boat Color", flag = "vesp_boat_color", color = Color3.fromRGB(255, 255, 255), callback = function(c) library.flags["vesp_boat_color"] = c end})
+vespGroup:addColorpicker({text = "Heli Color", flag = "vesp_heli_color", color = Color3.fromRGB(128, 128, 128), callback = function(c) library.flags["vesp_heli_color"] = c end})
+vespGroup:addButton({text = "Rescan Vehicles", callback = function() library:notify("Vehicle ESP rescanned") end})
+
+-- Freecam Group
+local freecamGroup = visualsTab:createGroup('left', 'Freecam')
+freecamGroup:addDivider()
+freecamGroup:addToggle({text = "Freecam", flag = "freecam_enabled", value = false, callback = function(s) library:notify("Freecam " .. (s and "ON" or "OFF")) end})
+freecamGroup:addKeybind({text = "Freecam Hotkey", flag = "freecam_hotkey", key = Enum.KeyCode.Unknown, callback = function(k) library:notify("Freecam hotkey: " .. tostring(k)) end})
+freecamGroup:addSlider({text = "Speed", flag = "freecam_speed", min = 10, max = 300, value = 50, callback = function(v) library.flags["freecam_speed"] = v end})
+
+-- X-Ray Group
+local xrayGroup = visualsTab:createGroup('left', 'X-Ray')
+xrayGroup:addDivider()
+xrayGroup:addToggle({text = "Enable X-Ray", flag = "xray_enabled", value = false, callback = function(s) library:notify("X-Ray " .. (s and "ON" or "OFF")) end})
+xrayGroup:addKeybind({text = "X-Ray Hotkey", flag = "xray_hotkey", key = Enum.KeyCode.Unknown, callback = function(k) library:notify("X-Ray hotkey: " .. tostring(k)) end})
+xrayGroup:addSlider({text = "Transparency", flag = "xray_transparency", min = 0, max = 1, value = 0.5, precision = 1, callback = function(v) library.flags["xray_transparency"] = v end})
+
+-- Bullet Tracers Group
+local tracerGroup = visualsTab:createGroup('left', 'Bullet Tracers')
+tracerGroup:addDivider()
+tracerGroup:addToggle({text = "Enable Tracers", flag = "tracers_enabled", value = false, callback = function(s) library:notify("Bullet Tracers " .. (s and "ON" or "OFF")) end})
+tracerGroup:addColorpicker({text = "Tracer Color", flag = "tracers_color", color = Color3.fromRGB(255, 100, 0), callback = function(c) library.flags["tracers_color"] = c end})
+tracerGroup:addSlider({text = "Thickness", flag = "tracers_thickness", min = 0, max = 1, value = 0.15, precision = 2, callback = function(v) library.flags["tracers_thickness"] = v end})
+tracerGroup:addSlider({text = "Lifetime", flag = "tracers_lifetime", min = 1, max = 10, value = 2, callback = function(v) library.flags["tracers_lifetime"] = v end})
+
+-- Visual Effects Group (Center)
+local visualFxGroup = visualsTab:createGroup('center', 'Visual Effects')
+visualFxGroup:addDivider()
+visualFxGroup:addToggle({text = "Crazy Colors", flag = "vis_colors", value = false, callback = function(s) library:notify("Crazy Colors " .. (s and "ON" or "OFF")) end})
+visualFxGroup:addToggle({text = "Negative / Invert", flag = "vis_negative", value = false, callback = function(s) library:notify("Negative " .. (s and "ON" or "OFF")) end})
+visualFxGroup:addToggle({text = "Bloom + Glow", flag = "vis_bloom", value = false, callback = function(s) library:notify("Bloom " .. (s and "ON" or "OFF")) end})
+visualFxGroup:addToggle({text = "Grayscale", flag = "vis_gray", value = false, callback = function(s) library:notify("Grayscale " .. (s and "ON" or "OFF")) end})
+visualFxGroup:addButton({text = "DISABLE ALL EFFECTS", callback = function() library:notify("All visual effects disabled") end})
+
+-- Weapon Chams Group (Center)
+local weaponGroup = visualsTab:createGroup('center', 'Weapon Chams')
+weaponGroup:addDivider()
+weaponGroup:addToggle({text = "Enable Weapon Chams", flag = "weapon_chams_enabled", value = false, callback = function(s) library:notify("Weapon Chams " .. (s and "ON" or "OFF")) end})
+weaponGroup:addColorpicker({text = "Weapon Color", flag = "weapon_chams_color", color = Color3.fromRGB(255, 0, 0), callback = function(c) library.flags["weapon_chams_color"] = c end})
+weaponGroup:addList({text = "Weapon Material", flag = "weapon_chams_material", values = {"ForceField", "Neon", "Ice", "SmoothPlastic", "Granite", "Marble"}, value = "ForceField", callback = function(v) library.flags["weapon_chams_material"] = v end})
+
+-- Arm Chams Group (Center)
+local armGroup = visualsTab:createGroup('center', 'Arm Chams')
+armGroup:addDivider()
+armGroup:addToggle({text = "Enable Arm Chams", flag = "arm_chams_enabled", value = false, callback = function(s) library:notify("Arm Chams " .. (s and "ON" or "OFF")) end})
+armGroup:addColorpicker({text = "Arm Color", flag = "arm_chams_color", color = Color3.fromRGB(255, 0, 0), callback = function(c) library.flags["arm_chams_color"] = c end})
+armGroup:addList({text = "Arm Material", flag = "arm_chams_material", values = {"ForceField", "Neon", "Ice", "SmoothPlastic", "Granite", "Marble"}, value = "ForceField", callback = function(v) library.flags["arm_chams_material"] = v end})
+
+-- Container ESP Group (Right)
+local containerGroup = visualsTab:createGroup('right', 'Container ESP')
+containerGroup:addDivider()
+containerGroup:addToggle({text = "Enable Container ESP", flag = "container_esp_enabled", value = false, callback = function(s) library:notify("Container ESP " .. (s and "ON" or "OFF")) end})
+containerGroup:addSlider({text = "Max Distance", flag = "container_esp_distance", min = 200, max = 1500, value = 750, callback = function(v) library.flags["container_esp_distance"] = v end}, "m")
+containerGroup:addSlider({text = "Text Size", flag = "container_esp_textsize", min = 8, max = 20, value = 11, callback = function(v) library.flags["container_esp_textsize"] = v end})
+
+-- Cabinet Chams Group (Right)
+local cabinetGroup = visualsTab:createGroup('right', 'Cabinet Chams')
+cabinetGroup:addDivider()
+cabinetGroup:addToggle({text = "Enable Cabinet Chams", flag = "cabinet_chams_enabled", value = false, callback = function(s) library:notify("Cabinet Chams " .. (s and "ON" or "OFF")) end})
+cabinetGroup:addColorpicker({text = "Cabinet Color", flag = "cabinet_chams_color", color = Color3.fromRGB(175, 25, 255), callback = function(c) library.flags["cabinet_chams_color"] = c end})
+cabinetGroup:addButton({text = "Rescan Cabinets", callback = function() library:notify("Cabinets rescanned") end})
+
+-- Zone Visuals Group (Right)
+local zoneGroup = visualsTab:createGroup('right', 'Zone Visuals')
+zoneGroup:addDivider()
+zoneGroup:addToggle({text = "Safe Zone Highlight", flag = "zone_safezone", value = false, callback = function(s) library:notify("SafeZone " .. (s and "ON" or "OFF")) end})
+zoneGroup:addColorpicker({text = "Safe Zone Color", flag = "zone_safezone_color", color = Color3.fromRGB(0, 255, 0), callback = function(c) library.flags["zone_safezone_color"] = c end})
+zoneGroup:addSlider({text = "Safe Zone Transparency", flag = "zone_safezone_trans", min = 0, max = 1, value = 0.3, precision = 2, callback = function(v) library.flags["zone_safezone_trans"] = v end})
+zoneGroup:addToggle({text = "No Build Zone Highlight", flag = "zone_nobuild", value = false, callback = function(s) library:notify("NoBuild Zone " .. (s and "ON" or "OFF")) end})
+zoneGroup:addColorpicker({text = "No Build Zone Color", flag = "zone_nobuild_color", color = Color3.fromRGB(255, 0, 0), callback = function(c) library.flags["zone_nobuild_color"] = c end})
+zoneGroup:addSlider({text = "No Build Transparency", flag = "zone_nobuild_trans", min = 0, max = 1, value = 0.3, precision = 2, callback = function(v) library.flags["zone_nobuild_trans"] = v end})
+zoneGroup:addButton({text = "Refresh Zones", callback = function() library:notify("Zones refreshed!") end})
+
+-- Zoom Group (Right)
+local zoomGroup = visualsTab:createGroup('right', 'Zoom')
+zoomGroup:addDivider()
+zoomGroup:addToggle({text = "Enable Zoom", flag = "zoom_enabled", value = false, callback = function(s) library:notify("Zoom " .. (s and "ON" or "OFF")) end})
+zoomGroup:addKeybind({text = "Zoom Hotkey", flag = "zoom_hotkey", key = Enum.KeyCode.Unknown, callback = function(k) library:notify("Zoom hotkey: " .. tostring(k)) end})
+zoomGroup:addSlider({text = "Zoom Multiplier", flag = "zoom_multiplier", min = 2, max = 10, value = 4, callback = function(v) library.flags["zoom_multiplier"] = v end})
+
+-- =============================================
+-- MOBILE TAB
+-- =============================================
+
+-- FPS Booster Group
+local fpsGroup = mobileTab:createGroup('left', 'FPS Booster')
+fpsGroup:addDivider()
+fpsGroup:addToggle({text = "Enable FPS Booster", flag = "fps_booster_enabled", value = false, callback = function(s) library:notify("FPS Booster " .. (s and "ON" or "OFF")) end})
+
+-- =============================================
+-- SETTINGS TAB
+-- =============================================
+
+-- Create Configs Group
+local createconfigs = settingsTab:createGroup('left', 'Create Configs')
+createconfigs:addTextbox({text = "Name", flag = "config_name"})
+createconfigs:addButton({text = "Create", callback = function() library:createConfig() end})
+
+-- Config Settings Group
+local configsettings = settingsTab:createGroup('left', 'Config Settings')
+configsettings:addConfigbox({flag = "selected_config", values = {}})
+configsettings:addButton({text = "Load",    callback = function() library:loadConfig() end})
+configsettings:addButton({text = "Update",  callback = function() library:saveConfig() end})
+configsettings:addButton({text = "Delete",  callback = function() library:deleteConfig() end})
+configsettings:addButton({text = "Refresh", callback = function() library:refreshConfigs() end})
+
+-- UI Settings Group
+local uisettings = settingsTab:createGroup('center', 'UI Settings')
+uisettings:addDivider()
+uisettings:addColorpicker({text = "UI Color", flag = "ui_color", color = library.libColor, callback = function(c) 
+    library.libColor = c
+    library:updateUIColor(c) 
+end})
+
+-- Hotkey Settings Group
+local hotkeySettings = settingsTab:createGroup('center', 'Hotkey Settings')
+hotkeySettings:addDivider()
+hotkeySettings:addKeybind({text = "Menu Toggle Key", flag = "menu_toggle_key", key = Enum.KeyCode.RightShift, callback = function(key) 
+    setMenuToggleKey(key) 
+end})
+hotkeySettings:addKeybind({text = "Self-Destruct Key", flag = "self_destruct_key", key = Enum.KeyCode.End, callback = function(key) 
+    library:notify("Self-Destruct key set to: " .. tostring(key)) 
+end})
+
+-- Danger Zone Group
+local dangerSettings = settingsTab:createGroup('right', 'Danger Zone')
+dangerSettings:addDivider()
+dangerSettings:addButton({text = "DESTROY SCRIPT", callback = function() library:notify("Self-destruct activated!") end})
+
+-- =============================================
+-- STARTUP
+-- =============================================
+task.spawn(function()
+    task.wait(0.5)
+    library:refreshConfigs()
+    library:notify("Tinker.vip GUI Loaded! Press RightShift to open/close")
+    library:notify("All features are OFF by default. Configure in tabs!")
+    library:notify("Full GUI with all buttons and color pickers!")
+end)
